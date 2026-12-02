@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { generateShortCode, isValidURL, getClickLogs, reportLink } from '$server/db';
+import { generateShortCode, isValidURL, getClickLogs, getClickStats, reportLink } from '$server/db';
 
 describe('isValidURL', () => {
 	it('returns true for https://example.com', () => {
@@ -76,6 +76,18 @@ describe('getClickLogs - limit guard', () => {
 
 	it('throws on non-integer limit (3.5)', async () => {
 		await expect(getClickLogs(undefined, 'abc', 3.5)).rejects.toThrow('invalid limit');
+	});
+
+	it('returns empty logs and available=false stats when Analytics Engine is unconfigured', async () => {
+		await expect(getClickLogs(undefined, 'abc', 10)).resolves.toEqual([]);
+		await expect(getClickStats(undefined, 'abc')).resolves.toEqual({
+			available: false,
+			total: 0,
+			byCountry: [],
+			byDay: [],
+			byDevice: [],
+			byReferer: []
+		});
 	});
 });
 
