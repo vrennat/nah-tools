@@ -1,4 +1,5 @@
 import { json, error } from '@sveltejs/kit';
+import { readJson } from '$server/http';
 import type { RequestHandler } from './$types';
 import { getDB } from '$server/db';
 import { hashPassphrase } from '$server/auth';
@@ -25,7 +26,7 @@ const VALID_THEME_IDS = new Set(themes.map((t) => t.id));
 export const POST: RequestHandler = async ({ request, platform }) => {
 	const db = getDB(platform);
 
-	const body = (await request.json()) as {
+	const body = (await readJson(request)) as {
 		handle: string;
 		display_name: string;
 		bio?: string;
@@ -106,9 +107,10 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 		throw error(400, `A new profile can have at most ${MAX_INITIAL_LINKS} links; add more after creating it.`);
 	}
 
-	// Validate avatar URL if provided
-	if (avatar_url) {
-		const safety = await validateUrlSafety(normalizeUrl(avatar_url), db, { forRedirect: false });
+	// Validate avatar URL if provided; store the same normalized value that was checked
+	const normalizedAvatar = avatar_url ? normalizeUrl(avatar_url) : null;
+	if (normalizedAvatar) {
+		const safety = await validateUrlSafety(normalizedAvatar, db, { forRedirect: false });
 		if (!safety.safe) {
 			throw error(400, safety.reason || 'Avatar URL is not allowed');
 		}
@@ -153,7 +155,7 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 		normalizedHandle,
 		display_name,
 		bio ?? null,
-		avatar_url ?? null,
+		normalizedAvatar,
 		theme ?? 'minimal',
 		passphraseHash
 	);
@@ -175,7 +177,7 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 export const PUT: RequestHandler = async ({ request, platform }) => {
 	const db = getDB(platform);
 
-	const body = (await request.json()) as {
+	const body = (await readJson(request)) as {
 		handle: string;
 		passphrase: string;
 		display_name?: string;
@@ -205,9 +207,10 @@ export const PUT: RequestHandler = async ({ request, platform }) => {
 		throw error(400, `Invalid theme. Valid themes: ${[...VALID_THEME_IDS].join(', ')}`);
 	}
 
-	// Validate avatar URL if changing
+	// Validate avatar URL if changing; store the same normalized value that was checked
 	if (fields.avatar_url) {
-		const safety = await validateUrlSafety(normalizeUrl(fields.avatar_url), db, { forRedirect: false });
+		fields.avatar_url = normalizeUrl(fields.avatar_url);
+		const safety = await validateUrlSafety(fields.avatar_url, db, { forRedirect: false });
 		if (!safety.safe) {
 			throw error(400, safety.reason || 'Avatar URL is not allowed');
 		}
@@ -221,7 +224,7 @@ export const PUT: RequestHandler = async ({ request, platform }) => {
 export const DELETE: RequestHandler = async ({ request, platform }) => {
 	const db = getDB(platform);
 
-	const body = (await request.json()) as { handle: string; passphrase: string };
+	const body = (await readJson(request)) as { handle: string; passphrase: string };
 	const { handle, passphrase } = body;
 
 	if (!handle || !passphrase) {
