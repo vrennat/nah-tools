@@ -174,7 +174,8 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 	);
 };
 
-export const PUT: RequestHandler = async ({ request, platform }) => {
+export const PUT: RequestHandler = async (event) => {
+	const { request, platform } = event;
 	const db = getDB(platform);
 
 	const body = (await readJson(request)) as {
@@ -192,7 +193,7 @@ export const PUT: RequestHandler = async ({ request, platform }) => {
 		throw error(400, 'handle and passphrase are required');
 	}
 
-	await authenticateProfile(db, handle, passphrase);
+	await authenticateProfile(db, handle, passphrase, event);
 
 	// Input length limits
 	if (fields.display_name && fields.display_name.length > 100) {
@@ -221,7 +222,8 @@ export const PUT: RequestHandler = async ({ request, platform }) => {
 	return json({ success: true });
 };
 
-export const DELETE: RequestHandler = async ({ request, platform }) => {
+export const DELETE: RequestHandler = async (event) => {
+	const { request, platform } = event;
 	const db = getDB(platform);
 
 	const body = (await readJson(request)) as { handle: string; passphrase: string };
@@ -231,7 +233,7 @@ export const DELETE: RequestHandler = async ({ request, platform }) => {
 		throw error(400, 'handle and passphrase are required');
 	}
 
-	await authenticateProfile(db, handle, passphrase);
+	await authenticateProfile(db, handle, passphrase, event);
 	await deactivateProfile(db, handle);
 
 	return json({ success: true });

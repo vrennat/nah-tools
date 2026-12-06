@@ -4,7 +4,8 @@ import type { RequestHandler } from './$types';
 import { getDB } from '$server/db';
 import { authenticateProfile, reorderBioLinks } from '$server/bio-db';
 
-export const POST: RequestHandler = async ({ request, platform }) => {
+export const POST: RequestHandler = async (event) => {
+	const { request, platform } = event;
 	const db = getDB(platform);
 
 	const body = (await readJson(request)) as {
@@ -24,7 +25,7 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 		throw error(400, 'ordered_ids must not exceed 200 entries');
 	}
 
-	await authenticateProfile(db, handle, passphrase);
+	await authenticateProfile(db, handle, passphrase, event);
 	await reorderBioLinks(db, handle, ordered_ids);
 
 	return json({ success: true });

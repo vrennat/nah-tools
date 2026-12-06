@@ -5,7 +5,10 @@ import { createLink, createRedirect } from '$server/db';
 import { hashPassphrase } from '$server/auth';
 import { NOUL_QUESTIONS } from '$server/link-gate/questions';
 
-vi.mock('$server/creation-limits', () => ({ enforceCreationLimits: vi.fn(async () => {}) }));
+vi.mock('$server/creation-limits', async (orig) => ({
+	...(await orig<typeof import('$server/creation-limits')>()),
+	enforceCreationLimits: vi.fn(async () => {})
+}));
 const { PUT } = await import('./+server');
 
 afterEach(() => vi.unstubAllGlobals());

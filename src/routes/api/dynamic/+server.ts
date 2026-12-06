@@ -69,7 +69,8 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 	);
 };
 
-export const PUT: RequestHandler = async ({ request, platform }) => {
+export const PUT: RequestHandler = async (event) => {
+	const { request, platform } = event;
 	const db = getDB(platform);
 
 	const body = (await readJson(request)) as { short_code: string; passphrase: string; url: string };
@@ -89,7 +90,7 @@ export const PUT: RequestHandler = async ({ request, platform }) => {
 	const budget = await assertModelBudget(platform, request, url);
 	await enforceCreationLimits(platform, request, passphrase);
 
-	const existing = await authenticateRedirect(db, short_code, passphrase);
+	const existing = await authenticateRedirect(db, short_code, passphrase, event);
 	assertNotFlagged(existing);
 	// This endpoint also reaches short links, whose stored UTM parameters it
 	// keeps; the redirect worker appends them, so the gate must judge them too.
@@ -108,7 +109,8 @@ export const PUT: RequestHandler = async ({ request, platform }) => {
 	return json({ success: true });
 };
 
-export const DELETE: RequestHandler = async ({ request, platform }) => {
+export const DELETE: RequestHandler = async (event) => {
+	const { request, platform } = event;
 	const db = getDB(platform);
 
 	const body = (await readJson(request)) as { short_code: string; passphrase: string };
@@ -118,7 +120,7 @@ export const DELETE: RequestHandler = async ({ request, platform }) => {
 		throw error(400, 'short_code and passphrase are required');
 	}
 
-	await authenticateRedirect(db, short_code, passphrase);
+	await authenticateRedirect(db, short_code, passphrase, event);
 	await deactivateRedirect(db, short_code);
 	await invalidateRedirectCache(getKV(platform), db, short_code);
 	return json({ success: true });

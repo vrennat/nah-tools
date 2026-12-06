@@ -8,7 +8,8 @@ import { normalizeUrl } from '$utils/url';
 import { enforceCreationLimits } from '$server/creation-limits';
 import { assertModelBudget, gateDestinationOrThrow, isOwnSite } from '$server/link-gate/route';
 
-export const POST: RequestHandler = async ({ request, platform }) => {
+export const POST: RequestHandler = async (event) => {
+	const { request, platform } = event;
 	const db = getDB(platform);
 
 	const body = (await readJson(request)) as {
@@ -34,7 +35,7 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 		throw error(400, 'icon must be 500 characters or fewer');
 	}
 
-	await authenticateProfile(db, handle, passphrase);
+	await authenticateProfile(db, handle, passphrase, event);
 
 	const normalizedUrl = normalizeUrl(url);
 	const safety = await validateUrlSafety(normalizedUrl, db, { forRedirect: false });
@@ -52,7 +53,8 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 	return json({ link }, { status: 201 });
 };
 
-export const PUT: RequestHandler = async ({ request, platform }) => {
+export const PUT: RequestHandler = async (event) => {
+	const { request, platform } = event;
 	const db = getDB(platform);
 
 	const body = (await readJson(request)) as {
@@ -71,7 +73,7 @@ export const PUT: RequestHandler = async ({ request, platform }) => {
 		throw error(400, 'handle, passphrase, and link_id are required');
 	}
 
-	await authenticateProfile(db, handle, passphrase);
+	await authenticateProfile(db, handle, passphrase, event);
 
 	// Server-side length caps
 	if (fields.title && fields.title.length > 200) {
@@ -106,7 +108,8 @@ export const PUT: RequestHandler = async ({ request, platform }) => {
 	return json({ success: true });
 };
 
-export const DELETE: RequestHandler = async ({ request, platform }) => {
+export const DELETE: RequestHandler = async (event) => {
+	const { request, platform } = event;
 	const db = getDB(platform);
 
 	const body = (await readJson(request)) as {
@@ -121,7 +124,7 @@ export const DELETE: RequestHandler = async ({ request, platform }) => {
 		throw error(400, 'handle, passphrase, and link_id are required');
 	}
 
-	await authenticateProfile(db, handle, passphrase);
+	await authenticateProfile(db, handle, passphrase, event);
 	await deleteBioLink(db, handle, link_id);
 
 	return json({ success: true });

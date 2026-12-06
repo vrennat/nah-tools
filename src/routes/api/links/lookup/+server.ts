@@ -3,7 +3,8 @@ import { readJson } from '$server/http';
 import type { RequestHandler } from './$types';
 import { getDB, authenticateRedirect, getClickStats } from '$server/db';
 
-export const POST: RequestHandler = async ({ request, platform }) => {
+export const POST: RequestHandler = async (event) => {
+	const { request, platform } = event;
 	const db = getDB(platform);
 
 	const body = (await readJson(request)) as { short_code: string; passphrase: string };
@@ -13,7 +14,7 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 		throw error(400, 'short_code and passphrase are required');
 	}
 
-	const redirect = await authenticateRedirect(db, short_code, passphrase);
+	const redirect = await authenticateRedirect(db, short_code, passphrase, event);
 	const stats = await getClickStats(platform, short_code);
 
 	return json({

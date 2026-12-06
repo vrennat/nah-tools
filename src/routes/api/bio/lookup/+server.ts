@@ -4,7 +4,8 @@ import type { RequestHandler } from './$types';
 import { getDB } from '$server/db';
 import { authenticateProfile, getAllBioLinks, getBioClickStats } from '$server/bio-db';
 
-export const POST: RequestHandler = async ({ request, platform }) => {
+export const POST: RequestHandler = async (event) => {
+	const { request, platform } = event;
 	const db = getDB(platform);
 
 	const body = (await readJson(request)) as { handle: string; passphrase: string };
@@ -14,7 +15,7 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 		throw error(400, 'handle and passphrase are required');
 	}
 
-	const profile = await authenticateProfile(db, handle, passphrase);
+	const profile = await authenticateProfile(db, handle, passphrase, event);
 	const links = await getAllBioLinks(db, handle);
 	const stats = await getBioClickStats(db, handle);
 
