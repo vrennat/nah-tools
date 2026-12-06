@@ -1,5 +1,5 @@
 import { json, error } from '@sveltejs/kit';
-import { readJson } from '$server/http';
+import { isNonEmptyString, readJson } from '$server/http';
 import type { RequestHandler } from './$types';
 import { getDB, authenticateRedirect, getClickStats } from '$server/db';
 
@@ -7,15 +7,15 @@ export const POST: RequestHandler = async (event) => {
 	const { request, platform } = event;
 	const db = getDB(platform);
 
-	const body = (await readJson(request)) as { short_code: string; passphrase: string };
+	const body = await readJson(request);
 	const { short_code, passphrase } = body;
 
-	if (!short_code || !passphrase) {
+	if (!isNonEmptyString(short_code) || !isNonEmptyString(passphrase)) {
 		throw error(400, 'short_code and passphrase are required');
 	}
 
 	const redirect = await authenticateRedirect(db, short_code, passphrase, event);
-	const stats = await getClickStats(platform, short_code);
+	const stats = await getClickStats(platform, redirect.short_code);
 
 	return json({
 		short_code: redirect.short_code,

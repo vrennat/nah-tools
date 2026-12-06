@@ -1,5 +1,5 @@
 import { json, error } from '@sveltejs/kit';
-import { readJson } from '$server/http';
+import { isNonEmptyString, optionalString, readJson } from '$server/http';
 import type { RequestHandler } from './$types';
 import { getDB, generateShortCode, createLink, isAliasAvailable } from '$server/db';
 import { hashPassphrase } from '$server/auth';
@@ -21,12 +21,10 @@ const BULK_UNCHECKED_MESSAGE =
 export const POST: RequestHandler = async ({ request, platform }) => {
 	const db = getDB(platform);
 
-	const body = (await readJson(request)) as {
-		links: Array<{ url: string; alias?: string; label?: string }>;
-		passphrase?: string;
-		turnstile_token?: string;
-	};
-	const { links, passphrase, turnstile_token } = body;
+	const body = await readJson(request);
+	const links = body.links;
+	const passphrase = optionalString(body.passphrase, 'passphrase', true) ?? undefined;
+	const turnstile_token = optionalString(body.turnstile_token, 'turnstile_token', true) ?? undefined;
 
 	if (!links || !Array.isArray(links) || links.length === 0) {
 		throw error(400, 'links array is required and must not be empty');
@@ -34,6 +32,25 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 
 	if (links.length > MAX_BULK_LINKS) {
 		throw error(400, `Maximum ${MAX_BULK_LINKS} links per request`);
+	}
+
+	// Validate nested entry types upfront so malformed payloads fail with 400
+	// before Turnstile, budgets, or DB writes run.
+	const parsedLinks: Array<{ url: string; alias?: string; label?: string }> = [];
+	for (const rawLink of links) {
+		if (!rawLink || typeof rawLink !== 'object' || Array.isArray(rawLink)) {
+			throw error(400, 'Each entry in links must be an object');
+		}
+		const link = rawLink as Record<string, unknown>;
+		if (!isNonEmptyString(link.url)) {
+			throw error(400, 'Each entry in links must have a non-empty string url');
+		}
+		const alias = optionalString(link.alias, 'alias', true) || undefined;
+		const label = optionalString(link.label, 'label', true) || undefined;
+		if (label && label.length > 200) {
+			throw error(400, 'label must be 200 characters or fewer');
+		}
+		parsedLinks.push({ url: link.url, alias, label });
 	}
 
 	// Verify Turnstile if configured
@@ -67,13 +84,11 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 	const results: Array<{ short_code: string; short_url: string; destination: string; error?: string }> = [];
 	const deps = gateDeps(platform, db);
 
-	for (const link of links) {
+	for (const link of parsedLinks) {
+		const destination = link.url;
+		const linkAlias = link.alias;
+		const linkLabel = link.label;
 		try {
-			if (!link.url || typeof link.url !== 'string') {
-				results.push({ short_code: '', short_url: '', destination: link.url || '', error: 'URL is required' });
-				continue;
-			}
-
 			const normalized = normalizeUrl(link.url);
 
 			// Validate URL safety
@@ -87,8 +102,8 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 			}
 
 			// Validate alias if provided
-			if (link.alias) {
-				const aliasCheck = validateAlias(link.alias);
+			if (linkAlias) {
+				const aliasCheck = validateAlias(linkAlias);
 				if (!aliasCheck.valid) {
 					results.push({
 						short_code: '', short_url: '', destination: link.url,
@@ -96,7 +111,7 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 					});
 					continue;
 				}
-				const available = await isAliasAvailable(db, link.alias);
+				const available = await isAliasAvailable(db, linkAlias);
 				if (!available) {
 					results.push({
 						short_code: '', short_url: '', destination: link.url,
@@ -123,11 +138,11 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 
 			const shortCode = generateShortCode();
 			await createLink(db, shortCode, normalized, passphraseHash, {
-				label: link.label,
-				customAlias: link.alias
+				label: linkLabel,
+				customAlias: linkAlias
 			});
 
-			const displayCode = link.alias || shortCode;
+			const displayCode = linkAlias || shortCode;
 			results.push({
 				short_code: displayCode,
 				short_url: `https://go.nah.tools/${displayCode}`,
@@ -135,7 +150,7 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 			});
 		} catch {
 			results.push({
-				short_code: '', short_url: '', destination: link.url,
+				short_code: '', short_url: '', destination,
 				error: 'Failed to create link'
 			});
 		}

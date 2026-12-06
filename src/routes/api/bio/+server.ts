@@ -1,5 +1,5 @@
 import { json, error } from '@sveltejs/kit';
-import { readJson } from '$server/http';
+import { isNonEmptyString, optionalString, readJson } from '$server/http';
 import type { RequestHandler } from './$types';
 import { getDB } from '$server/db';
 import { hashPassphrase } from '$server/auth';
@@ -26,23 +26,16 @@ const VALID_THEME_IDS = new Set(themes.map((t) => t.id));
 export const POST: RequestHandler = async ({ request, platform }) => {
 	const db = getDB(platform);
 
-	const body = (await readJson(request)) as {
-		handle: string;
-		display_name: string;
-		bio?: string;
-		avatar_url?: string;
-		theme?: string;
-		passphrase: string;
-		links?: { url: string; title: string }[];
-		turnstile_token?: string;
-	};
+	const body = await readJson(request);
+	const { handle, display_name, passphrase, links } = body;
 
-	const { handle, display_name, bio, avatar_url, theme, passphrase, links, turnstile_token } =
-		body;
-
-	if (!handle || !display_name || !passphrase) {
+	if (!isNonEmptyString(handle) || !isNonEmptyString(display_name) || !isNonEmptyString(passphrase)) {
 		throw error(400, 'handle, display_name, and passphrase are required');
 	}
+	const bio = optionalString(body.bio, 'bio', true);
+	const avatar_url = optionalString(body.avatar_url, 'avatar_url', true);
+	const theme = optionalString(body.theme, 'theme', false);
+	const turnstile_token = optionalString(body.turnstile_token, 'turnstile_token', true) ?? undefined;
 
 	// Input length limits
 	if (display_name.length > 100) {
@@ -58,6 +51,28 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 	// Validate theme against allowlist before persisting
 	if (theme !== undefined && !VALID_THEME_IDS.has(theme)) {
 		throw error(400, `Invalid theme. Valid themes: ${[...VALID_THEME_IDS].join(', ')}`);
+	}
+
+	if (links !== undefined && !Array.isArray(links)) {
+		throw error(400, 'links must be an array');
+	}
+	if (links && links.length > MAX_INITIAL_LINKS) {
+		throw error(400, `A new profile can have at most ${MAX_INITIAL_LINKS} links; add more after creating it.`);
+	}
+	const parsedLinks: { url: string; title: string; index: number }[] = [];
+	for (let i = 0; i < (links?.length ?? 0); i++) {
+		const raw = links![i];
+		if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+			throw error(400, 'Each link must be an object with url and title');
+		}
+		const link = raw as Record<string, unknown>;
+		if (!isNonEmptyString(link.url) || !isNonEmptyString(link.title)) {
+			throw error(400, 'Each link must have string url and title');
+		}
+		if (link.title.length > 200) {
+			throw error(400, 'Link title must be 200 characters or fewer');
+		}
+		parsedLinks.push({ url: link.url, title: link.title, index: i });
 	}
 
 	// Verify Turnstile if configured
@@ -100,13 +115,6 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 		throw error(400, 'Passphrase must be at least 8 characters');
 	}
 
-	if (links !== undefined && links !== null && !Array.isArray(links)) {
-		throw error(400, 'links must be an array');
-	}
-	if (links && links.length > MAX_INITIAL_LINKS) {
-		throw error(400, `A new profile can have at most ${MAX_INITIAL_LINKS} links; add more after creating it.`);
-	}
-
 	// Validate avatar URL if provided; store the same normalized value that was checked
 	const normalizedAvatar = avatar_url ? normalizeUrl(avatar_url) : null;
 	if (normalizedAvatar) {
@@ -120,13 +128,11 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 	// goes through the spam gate before anything is stored, so a blocked link
 	// rejects the request instead of leaving a half-created profile.
 	const initialLinks: { url: string; title: string; index: number }[] = [];
-	for (let i = 0; i < (links?.length ?? 0); i++) {
-		const link = links![i];
-		if (!link || typeof link.url !== 'string' || typeof link.title !== 'string' || !link.url || !link.title) continue;
+	for (const link of parsedLinks) {
 		const normalizedUrl = normalizeUrl(link.url);
 		const safety = await validateUrlSafety(normalizedUrl, db, { forRedirect: false });
 		if (!safety.safe) continue;
-		initialLinks.push({ url: normalizedUrl, title: link.title, index: i });
+		initialLinks.push({ url: normalizedUrl, title: link.title, index: link.index });
 	}
 	// Each initial link costs a destination check, so together they count
 	// against the shared per-network link-creation budget, like links added later.
@@ -178,46 +184,46 @@ export const PUT: RequestHandler = async (event) => {
 	const { request, platform } = event;
 	const db = getDB(platform);
 
-	const body = (await readJson(request)) as {
-		handle: string;
-		passphrase: string;
-		display_name?: string;
-		bio?: string | null;
-		avatar_url?: string | null;
-		theme?: string;
-	};
+	const body = await readJson(request);
+	const { handle, passphrase } = body;
 
-	const { handle, passphrase, ...fields } = body;
-
-	if (!handle || !passphrase) {
+	if (!isNonEmptyString(handle) || !isNonEmptyString(passphrase)) {
 		throw error(400, 'handle and passphrase are required');
 	}
+
+	const display_name = optionalString(body.display_name, 'display_name', false);
+	const bio = optionalString(body.bio, 'bio', true);
+	let avatar_url = optionalString(body.avatar_url, 'avatar_url', true);
+	const theme = optionalString(body.theme, 'theme', false);
 
 	await authenticateProfile(db, handle, passphrase, event);
 
 	// Input length limits
-	if (fields.display_name && fields.display_name.length > 100) {
+	if (display_name && display_name.length > 100) {
 		throw error(400, 'Display name must be 100 characters or fewer');
 	}
-	if (fields.bio && fields.bio.length > 500) {
+	if (bio && bio.length > 500) {
 		throw error(400, 'Bio must be 500 characters or fewer');
+	}
+	if (avatar_url && avatar_url.length > 2000) {
+		throw error(400, 'Avatar URL is too long');
 	}
 
 	// Validate theme against allowlist
-	if (fields.theme !== undefined && !VALID_THEME_IDS.has(fields.theme)) {
+	if (theme !== undefined && !VALID_THEME_IDS.has(theme)) {
 		throw error(400, `Invalid theme. Valid themes: ${[...VALID_THEME_IDS].join(', ')}`);
 	}
 
 	// Validate avatar URL if changing; store the same normalized value that was checked
-	if (fields.avatar_url) {
-		fields.avatar_url = normalizeUrl(fields.avatar_url);
-		const safety = await validateUrlSafety(fields.avatar_url, db, { forRedirect: false });
+	if (avatar_url) {
+		avatar_url = normalizeUrl(avatar_url);
+		const safety = await validateUrlSafety(avatar_url, db, { forRedirect: false });
 		if (!safety.safe) {
 			throw error(400, safety.reason || 'Avatar URL is not allowed');
 		}
 	}
 
-	await updateProfile(db, handle, fields);
+	await updateProfile(db, handle, { display_name, bio, avatar_url, theme });
 
 	return json({ success: true });
 };
@@ -226,10 +232,10 @@ export const DELETE: RequestHandler = async (event) => {
 	const { request, platform } = event;
 	const db = getDB(platform);
 
-	const body = (await readJson(request)) as { handle: string; passphrase: string };
+	const body = await readJson(request);
 	const { handle, passphrase } = body;
 
-	if (!handle || !passphrase) {
+	if (!isNonEmptyString(handle) || !isNonEmptyString(passphrase)) {
 		throw error(400, 'handle and passphrase are required');
 	}
 

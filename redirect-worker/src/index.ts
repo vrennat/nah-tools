@@ -20,6 +20,7 @@ interface RedirectRow {
 	disabled_reason?: string | null;
 	short_code: string;
 	expires_at: string | null;
+	updated_at?: string | null;
 	passphrase_hash: string;
 	utm_source: string | null;
 	utm_medium: string | null;
@@ -63,24 +64,34 @@ export default {
 			return Response.redirect('https://nah.tools', 302);
 		}
 
-		// KV-first lookup, fall back to D1
+		// KV-first lookup for canonical short_code entries only (`redirect:<code>`).
+		// Alias lookups always resolve short_code-first precedence in D1 so a cached
+		// alias can never override a canonical short_code.
+		// Deploy order (matches docs/handoff-2026-11-13.md):
+		//   1. D1 migration 0007_passphrase_attempts.sql
+		//   2. `bun run deploy:redirect` (redirect-worker FIRST — immediately stops reading/writing alias keys while remaining 100% compatible with origin/main's canonical `redirect:<code>` writes/deletes)
+		//   3. `bun run deploy` (main app SECOND)
 		const cacheKey = `redirect:${code}`;
 		let row: RedirectRow | null = null;
 
 		const cached = await env.KV.get<RedirectRow>(cacheKey, 'json');
-		if (cached) {
+		if (cached && cached.short_code === code) {
 			row = cached;
 		} else {
 			row = await env.DB.prepare(
 				// SELECT * so this worker keeps working before migration 0004 adds disabled_reason.
-				'SELECT * FROM redirects WHERE short_code = ? OR custom_alias = ?'
+				// short_code always takes precedence over custom_alias on any namespace collision.
+				`SELECT * FROM redirects
+				 WHERE short_code = ? OR custom_alias = ?
+				 ORDER BY CASE WHEN short_code = ? THEN 0 ELSE 1 END
+				 LIMIT 1`
 			)
-				.bind(code, code)
+				.bind(code, code, code)
 				.first<RedirectRow>();
 
-			// Cache D1 result in KV for next time
-			if (row) {
-				ctx.waitUntil(env.KV.put(cacheKey, JSON.stringify(row), { expirationTtl: KV_TTL }));
+			// Cache canonical short_code rows in KV under their canonical key only
+			if (row && row.short_code === code) {
+				ctx.waitUntil(env.KV.put(`redirect:${row.short_code}`, JSON.stringify(row), { expirationTtl: KV_TTL }));
 			}
 		}
 

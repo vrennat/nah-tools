@@ -264,18 +264,34 @@ describe('destination changes on a link the recheck disabled', () => {
 		expect(enforceCreationLimits).not.toHaveBeenCalled();
 	});
 
-	it('gives a wrong passphrase the usual 403, after the creation limits, without saying the link is flagged', async () => {
+	it('gives a wrong passphrase the usual 403 without saying the link is flagged, and enforces the passphrase lockout before checking credentials', async () => {
 		vi.mocked(enforceCreationLimits).mockClear();
-		for (const route of [links.PUT, dynamic.PUT]) {
+		const { MAX_FAILURES_PER_TARGET } = await import('$server/passphrase-limit');
+		for (let i = 0; i < MAX_FAILURES_PER_TARGET; i++) {
+			const route = i % 2 === 0 ? links.PUT : dynamic.PUT;
 			const err = await Promise.resolve(
 				route({
 					request: req('PUT', { short_code: 'code0001', passphrase: 'wrong passphrase', url: 'https://new.example/' }),
-					platform: platform()
+					platform: platform(),
+					locals: {}
 				} as never)
 			).catch((e: unknown) => e);
 			expect(err).toMatchObject({ status: 403, body: { message: 'Invalid passphrase' } });
 		}
-		expect(enforceCreationLimits).toHaveBeenCalledTimes(2);
+		// Once locked out, even the right owner passphrase receives 429 instead of 409.
+		for (const route of [links.PUT, dynamic.PUT]) {
+			const locals: Record<string, unknown> = {};
+			const err = await Promise.resolve(
+				route({
+					request: req('PUT', { short_code: 'code0001', passphrase: 'correct horse', url: 'https://new.example/' }),
+					platform: platform(),
+					locals
+				} as never)
+			).catch((e: unknown) => e);
+			expect(err).toMatchObject({ status: 429 });
+			expect(locals.retryAfter).toBeGreaterThan(0);
+		}
+		expect(enforceCreationLimits).not.toHaveBeenCalled();
 	});
 
 	it('refuses PUT /api/links with 409, without checking or storing the new destination', async () => {

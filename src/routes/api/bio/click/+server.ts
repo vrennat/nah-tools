@@ -1,28 +1,24 @@
 import { json, error } from '@sveltejs/kit';
-import { readJson } from '$server/http';
+import { isNonEmptyString, isPositiveInt, readJson } from '$server/http';
 import type { RequestHandler } from './$types';
 import { getDB } from '$server/db';
 import { getProfile, logBioClick } from '$server/bio-db';
 import { checkRateLimit } from '$server/safety';
 
 export const POST: RequestHandler = async ({ request, platform }) => {
-	// Rate-limit click logging to prevent artificial inflation
+	const db = getDB(platform);
+
+	const body = await readJson(request);
+	const { handle, link_id } = body;
+
+	if (!isNonEmptyString(handle) || !isPositiveInt(link_id)) {
+		throw error(400, 'handle and link_id are required');
+	}
+
+	// Rate-limit valid click logging requests to prevent artificial inflation
 	const ip = request.headers.get('cf-connecting-ip') || 'unknown';
 	if (!checkRateLimit(ip)) {
 		throw error(429, 'Rate limit exceeded. Try again later.');
-	}
-
-	const db = getDB(platform);
-
-	const body = (await readJson(request)) as {
-		handle: string;
-		link_id: number;
-	};
-
-	const { handle, link_id } = body;
-
-	if (!handle || !link_id) {
-		throw error(400, 'handle and link_id are required');
 	}
 
 	// Only log clicks for active profiles — prevents inflating stats for deactivated profiles

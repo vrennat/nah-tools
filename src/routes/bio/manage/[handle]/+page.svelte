@@ -58,6 +58,9 @@
 	let editLinkUrl = $state('');
 	let editLinkTitle = $state('');
 	let savingLink = $state(false);
+	let deletingLink = $state(false);
+	let reordering = $state(false);
+	let linkMutationBusy = $derived(addingLink || savingLink || deletingLink || reordering);
 	let linkError = $state('');
 
 	// Deactivate state
@@ -187,6 +190,7 @@
 
 	async function addLink(e: SubmitEvent) {
 		e.preventDefault();
+		if (linkMutationBusy) return;
 		addingLink = true;
 		addLinkError = '';
 
@@ -227,11 +231,15 @@
 	}
 
 	function cancelEditLink() {
+		if (savingLink) return;
 		editingLinkId = null;
 	}
 
 	async function saveLink() {
-		if (!editingLinkId) return;
+		if (!editingLinkId || linkMutationBusy) return;
+		const targetId = editingLinkId;
+		const submittedUrl = editLinkUrl;
+		const submittedTitle = editLinkTitle;
 		savingLink = true;
 
 		try {
@@ -241,15 +249,15 @@
 				body: JSON.stringify({
 					handle: data.handle,
 					passphrase,
-					link_id: editingLinkId,
-					url: editLinkUrl,
-					title: editLinkTitle
+					link_id: targetId,
+					url: submittedUrl,
+					title: submittedTitle
 				})
 			});
 
 			if (res.ok) {
 				profileLinks = profileLinks.map((l) =>
-					l.id === editingLinkId ? { ...l, url: editLinkUrl, title: editLinkTitle } : l
+					l.id === targetId ? { ...l, url: submittedUrl, title: submittedTitle } : l
 				);
 				editingLinkId = null;
 				linkError = '';
@@ -266,6 +274,8 @@
 	}
 
 	async function deleteLink(linkId: number) {
+		if (linkMutationBusy) return;
+		deletingLink = true;
 		try {
 			const res = await fetch('/api/bio/links', {
 				method: 'DELETE',
@@ -277,34 +287,52 @@
 				profileLinks = profileLinks.filter((l) => l.id !== linkId);
 				linkError = '';
 			} else {
-				linkError = 'Failed to delete link.';
+				const body = (await res.json().catch(() => null)) as { message?: string } | null;
+				linkError = body?.message || 'Failed to delete link.';
 			}
 		} catch {
 			linkError = 'Network error deleting link.';
+		} finally {
+			deletingLink = false;
 		}
 	}
 
 	async function moveLink(index: number, direction: -1 | 1) {
+		if (linkMutationBusy) return;
 		const newIndex = index + direction;
 		if (newIndex < 0 || newIndex >= profileLinks.length) return;
 
 		const reordered = [...profileLinks];
 		[reordered[index], reordered[newIndex]] = [reordered[newIndex], reordered[index]];
-		profileLinks = reordered;
 
-		// Persist order
+		reordering = true;
 		try {
-			await fetch('/api/bio/links/reorder', {
+			const res = await fetch('/api/bio/links/reorder', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
 					handle: data.handle,
 					passphrase,
-					ordered_ids: profileLinks.map((l) => l.id)
+					ordered_ids: reordered.map((l) => l.id)
 				})
 			});
+			if (res.ok) {
+				profileLinks = reordered;
+				linkError = '';
+			} else {
+				const body = (await res.json().catch(() => null)) as {
+					message?: string;
+					links?: BioLink[];
+				} | null;
+				if (res.status === 409 && Array.isArray(body?.links)) {
+					profileLinks = body.links;
+				}
+				linkError = body?.message || 'Failed to reorder links.';
+			}
 		} catch {
 			linkError = 'Failed to reorder links.';
+		} finally {
+			reordering = false;
 		}
 	}
 
@@ -321,7 +349,8 @@
 				isActive = false;
 				showDeactivateConfirm = false;
 			} else {
-				linkError = 'Failed to deactivate profile.';
+				const body = (await res.json().catch(() => null)) as { message?: string } | null;
+				linkError = body?.message || 'Failed to deactivate profile.';
 			}
 		} catch {
 			linkError = 'Network error. Please try again.';
@@ -614,20 +643,23 @@
 									<input
 										type="text"
 										bind:value={editLinkTitle}
+										disabled={savingLink}
 										placeholder="Title"
-										class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+										class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent disabled:opacity-50"
 									/>
 									<input
 										type="url"
 										bind:value={editLinkUrl}
+										disabled={savingLink}
 										placeholder="URL"
-										class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+										class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent disabled:opacity-50"
 									/>
 									<div class="flex gap-2">
 										<button
 											type="button"
 											onclick={cancelEditLink}
-											class="flex-1 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-text transition-colors hover:bg-surface-alt"
+											disabled={savingLink}
+											class="flex-1 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-text transition-colors hover:bg-surface-alt disabled:opacity-40"
 										>
 											Cancel
 										</button>
@@ -647,7 +679,7 @@
 										<button
 											type="button"
 											onclick={() => moveLink(i, -1)}
-											disabled={i === 0}
+											disabled={i === 0 || linkMutationBusy}
 											class="rounded p-0.5 text-text-muted transition-colors hover:text-text disabled:opacity-20"
 											aria-label="Move up"
 										>
@@ -668,7 +700,7 @@
 										<button
 											type="button"
 											onclick={() => moveLink(i, 1)}
-											disabled={i === profileLinks.length - 1}
+											disabled={i === profileLinks.length - 1 || linkMutationBusy}
 											class="rounded p-0.5 text-text-muted transition-colors hover:text-text disabled:opacity-20"
 											aria-label="Move down"
 										>
@@ -701,7 +733,8 @@
 										<button
 											type="button"
 											onclick={() => startEditLink(link)}
-											class="rounded p-1.5 text-text-muted transition-colors hover:bg-surface-alt hover:text-text"
+											disabled={linkMutationBusy}
+											class="rounded p-1.5 text-text-muted transition-colors hover:bg-surface-alt hover:text-text disabled:opacity-40"
 											aria-label="Edit link"
 										>
 											<svg
@@ -721,7 +754,8 @@
 										<button
 											type="button"
 											onclick={() => deleteLink(link.id)}
-											class="rounded p-1.5 text-text-muted transition-colors hover:bg-error/10 hover:text-error"
+											disabled={linkMutationBusy}
+											class="rounded p-1.5 text-text-muted transition-colors hover:bg-error/10 hover:text-error disabled:opacity-40"
 											aria-label="Delete link"
 										>
 											<svg
