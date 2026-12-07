@@ -206,10 +206,49 @@ describe("a flagged link's owner at an exhausted share", () => {
 			Promise.resolve(put(p, { short_code: 'flag0001', passphrase: 'correct horse', url: 'https://new.example/' }))
 		).rejects.toMatchObject({ status: 409, body: { message: expect.stringMatching(/flagged as harmful/) } });
 		expect(enforceCreationLimits).not.toHaveBeenCalled();
-		// A wrong passphrase stays on the normal path: the share's 429, before the passphrase is checked.
+		// A wrong passphrase on a flagged link is counted by the canonical passphrase
+		// throttle (returning 403 without leaking flagged status) and locks out with 429
+		// at the cap, preventing even a later valid passphrase from returning 409.
+		const { MAX_FAILURES_PER_TARGET } = await import('$server/passphrase-limit');
+		for (let i = 0; i < MAX_FAILURES_PER_TARGET; i++) {
+			await expect(
+				Promise.resolve(put(p, { short_code: 'flag0001', passphrase: 'wrong passphrase', url: 'https://new.example/' }))
+			).rejects.toMatchObject({ status: 403, body: { message: 'Invalid passphrase' } });
+		}
 		await expect(
-			Promise.resolve(put(p, { short_code: 'flag0001', passphrase: 'wrong passphrase', url: 'https://new.example/' }))
+			Promise.resolve(put(p, { short_code: 'flag0001', passphrase: 'correct horse', url: 'https://new.example/' }))
 		).rejects.toMatchObject({ status: 429 });
+	});
+
+	it.each([
+		[
+			'PUT /api/links',
+			(p: ReturnType<typeof sharePlatform>, body: Record<string, unknown>, locals: Record<string, unknown>) =>
+				links.PUT({ request: call('PUT', body), platform: p, locals } as never)
+		],
+		[
+			'PUT /api/dynamic',
+			(p: ReturnType<typeof sharePlatform>, body: Record<string, unknown>, locals: Record<string, unknown>) =>
+				dynamic.PUT({ request: call('PUT', body), platform: p, locals } as never)
+		]
+	])('%s: unflagged PUT enforces passphrase lockout with Retry-After ahead of exhausted destination budgets', async (_name, put) => {
+		vi.stubGlobal('fetch', vi.fn(async () => new Response('<p>ok</p>', { headers: { 'content-type': 'text/html' } })));
+		const p = sharePlatform('1');
+		// Exhaust this network's daily model share
+		const first = await links.POST({ request: call('POST', { url: 'https://first.example/' }), platform: p } as never);
+		expect(first.status).toBe(201);
+		await createLink(db, 'live0001', 'https://good.example/', await hashPassphrase('correct horse'));
+		const { MAX_FAILURES_PER_TARGET } = await import('$server/passphrase-limit');
+		for (let i = 0; i < MAX_FAILURES_PER_TARGET; i++) {
+			await expect(
+				Promise.resolve(put(p, { short_code: 'live0001', passphrase: 'wrong passphrase', url: 'https://new.example/' }, {}))
+			).rejects.toMatchObject({ status: 403 });
+		}
+		const locals: Record<string, unknown> = {};
+		await expect(
+			Promise.resolve(put(p, { short_code: 'live0001', passphrase: 'correct horse', url: 'https://new.example/' }, locals))
+		).rejects.toMatchObject({ status: 429 });
+		expect(locals.retryAfter).toBeGreaterThan(0);
 	});
 });
 

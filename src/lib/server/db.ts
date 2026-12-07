@@ -6,6 +6,7 @@
 import { error } from '@sveltejs/kit';
 import type { DynamicCode, ClickLog, ClickStats, UTMParams } from '$qr/types';
 import { verifyPassphrase } from '$server/auth';
+import { withPassphraseLimit, type LimitEvent } from '$server/passphrase-limit';
 
 /** Extract and validate the D1 database binding */
 export function getDB(platform: App.Platform | undefined): D1Database {
@@ -21,40 +22,47 @@ export function getKV(platform: App.Platform | undefined): KVNamespace {
 	return kv;
 }
 
-/** Invalidate KV cache for a redirect (by short_code, and custom_alias if set) */
+/**
+ * Invalidate KV cache for a redirect by its canonical short_code only
+ * (`redirect:<short_code>`). Requires deploying `redirect-worker` before the
+ * main app (matching docs/handoff-2026-11-13.md) so the worker never reads
+ * alias keys and alias writes/deletes can never collide with another row's
+ * canonical short_code.
+ */
 export async function invalidateRedirectCache(
 	kv: KVNamespace,
 	db: D1Database,
 	shortCode: string
 ): Promise<void> {
 	const row = await db
-		.prepare('SELECT short_code, custom_alias FROM redirects WHERE short_code = ? OR custom_alias = ?')
-		.bind(shortCode, shortCode)
-		.first<{ short_code: string; custom_alias: string | null }>();
+		.prepare('SELECT short_code FROM redirects WHERE short_code = ?')
+		.bind(shortCode)
+		.first<{ short_code: string }>();
 
 	if (!row) return;
-
-	const deletes: Promise<void>[] = [kv.delete(`redirect:${row.short_code}`)];
-	if (row.custom_alias) {
-		deletes.push(kv.delete(`redirect:${row.custom_alias}`));
-	}
-	if (shortCode !== row.short_code && shortCode !== row.custom_alias) {
-		deletes.push(kv.delete(`redirect:${shortCode}`));
-	}
-	await Promise.all(deletes);
+	await kv.delete(`redirect:${row.short_code}`);
 }
 
-/** Look up a redirect and verify the passphrase, or throw */
+/** Look up a redirect and verify the passphrase (throttled on canonical short_code), or throw */
 export async function authenticateRedirect(
 	db: D1Database,
 	shortCode: string,
-	passphrase: string
+	passphrase: string,
+	event?: LimitEvent
 ): Promise<DynamicCode> {
-	const redirect = await getRedirect(db, shortCode);
+	let redirect: DynamicCode | null;
+	try {
+		redirect = await getRedirect(db, shortCode);
+	} catch {
+		console.error(JSON.stringify({ event: 'auth_lookup_error', reason: 'redirect_read_failed' }));
+		throw error(503, 'Authentication temporarily unavailable. Please try again later.');
+	}
 	if (!redirect) throw error(404, 'Dynamic code not found');
-	const valid = await verifyPassphrase(passphrase, redirect.passphrase_hash);
-	if (!valid) throw error(403, 'Invalid passphrase');
-	return redirect;
+	return withPassphraseLimit(event, `redirect:${redirect.short_code}`, async () => {
+		const valid = await verifyPassphrase(passphrase, redirect.passphrase_hash);
+		if (!valid) throw error(403, 'Invalid passphrase');
+		return redirect;
+	});
 }
 
 /** Generate an 8-char alphanumeric short code */
@@ -97,37 +105,59 @@ export async function createRedirect(
 	return result;
 }
 
-/** Look up a dynamic code by short_code OR custom_alias so manage operations work for aliased links */
+/** Look up a dynamic code by short_code OR custom_alias (`short_code` always takes precedence) */
 export async function getRedirect(db: D1Database, shortCode: string): Promise<DynamicCode | null> {
 	return db
-		.prepare('SELECT * FROM redirects WHERE short_code = ? OR custom_alias = ?')
-		.bind(shortCode, shortCode)
+		.prepare(
+			`SELECT * FROM redirects
+			 WHERE short_code = ? OR custom_alias = ?
+			 ORDER BY CASE WHEN short_code = ? THEN 0 ELSE 1 END
+			 LIMIT 1`
+		)
+		.bind(shortCode, shortCode, shortCode)
 		.first<DynamicCode>();
 }
 
-/** Update the destination URL — matches short_code OR custom_alias */
+/**
+ * Update the destination URL for the authenticated row's canonical short_code
+ * only while it has not been flagged and its stored UTM fields still match the
+ * snapshot judged by the spam gate. Returns false if the row was concurrently
+ * flagged, had its UTM parameters modified, or was removed.
+ */
 export async function updateRedirect(
 	db: D1Database,
 	shortCode: string,
-	destinationUrl: string
-): Promise<void> {
-	await db
+	destinationUrl: string,
+	expectedUtm?: UTMParams
+): Promise<boolean> {
+	const res = await db
 		.prepare(
 			`UPDATE redirects SET destination_url = ?, updated_at = datetime('now')
-			 WHERE short_code = ? OR custom_alias = ?`
+			 WHERE short_code = ?
+			   AND (disabled_reason IS NULL OR disabled_reason != 'destination_flagged')
+			   AND utm_source IS ? AND utm_medium IS ? AND utm_campaign IS ? AND utm_term IS ? AND utm_content IS ?`
 		)
-		.bind(destinationUrl, shortCode, shortCode)
+		.bind(
+			destinationUrl,
+			shortCode,
+			expectedUtm?.source ?? null,
+			expectedUtm?.medium ?? null,
+			expectedUtm?.campaign ?? null,
+			expectedUtm?.term ?? null,
+			expectedUtm?.content ?? null
+		)
 		.run();
+	return (res.meta?.changes ?? 0) > 0;
 }
 
-/** Deactivate (soft delete) a dynamic code — matches short_code OR custom_alias */
+/** Deactivate (soft delete) a dynamic code by its canonical short_code */
 export async function deactivateRedirect(db: D1Database, shortCode: string): Promise<void> {
 	await db
 		.prepare(
 			`UPDATE redirects SET is_active = 0, updated_at = datetime('now')
-			 WHERE short_code = ? OR custom_alias = ?`
+			 WHERE short_code = ?`
 		)
-		.bind(shortCode, shortCode)
+		.bind(shortCode)
 		.run();
 }
 
@@ -195,8 +225,7 @@ export async function createLink(
  *      by creating a test link to it, and restore only if it passes.
  *   3. UPDATE redirects SET is_active = 1, disabled_reason = NULL
  *      WHERE short_code = '<code>' AND disabled_reason = 'destination_flagged';
- *   4. Delete the KV keys redirect:<code> and, if it has an alias,
- *      redirect:<alias>, or wait up to an hour for them to expire.
+ *   4. Delete the KV key redirect:<code>, or wait up to an hour for it to expire.
  */
 export async function disableFlaggedRedirect(
 	db: D1Database,
@@ -227,10 +256,9 @@ export async function disableFlaggedRedirect(
 const REDIRECT_CACHE_TTL_S = 3600;
 
 /**
- * Write a redirect's current row into the redirect worker's KV cache, under
- * its short code and alias. Used after disabling a link: writing the disabled
- * row (instead of only deleting the key) narrows the window in which a
- * concurrent cache fill by the redirect worker can put the old active row back.
+ * Write a redirect's current row into the redirect worker's KV cache under its
+ * canonical short_code only. Alias lookups always resolve precedence in D1 so a
+ * cached alias can never override or collide with another row's short_code.
  */
 export async function cacheRedirectRow(kv: KVNamespace, db: D1Database, shortCode: string): Promise<void> {
 	const row = await db
@@ -238,12 +266,7 @@ export async function cacheRedirectRow(kv: KVNamespace, db: D1Database, shortCod
 		.bind(shortCode)
 		.first<DynamicCode>();
 	if (!row) return;
-	const value = JSON.stringify(row);
-	const puts = [kv.put(`redirect:${row.short_code}`, value, { expirationTtl: REDIRECT_CACHE_TTL_S })];
-	if (row.custom_alias) {
-		puts.push(kv.put(`redirect:${row.custom_alias}`, value, { expirationTtl: REDIRECT_CACHE_TTL_S }));
-	}
-	await Promise.all(puts);
+	await kv.put(`redirect:${row.short_code}`, JSON.stringify(row), { expirationTtl: REDIRECT_CACHE_TTL_S });
 }
 
 /** Check if a custom alias is available */
@@ -282,7 +305,11 @@ async function queryAnalytics(
 		const text = await res.text();
 		throw new Error(`Analytics Engine query failed: ${res.status} ${text}`);
 	}
-	return res.json() as Promise<{ data: Record<string, unknown>[] }>;
+	const parsed = (await res.json()) as { data?: unknown } | null;
+	if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.data)) {
+		throw new Error('Analytics Engine returned malformed response');
+	}
+	return { data: parsed.data as Record<string, unknown>[] };
 }
 
 /** Get click logs for a short code */
@@ -302,24 +329,30 @@ export async function getClickLogs(
 	const apiToken = platform?.env?.CF_ANALYTICS_TOKEN;
 
 	if (!accountId || !apiToken) {
-		return getClickLogsFromD1(getDB(platform), shortCode, limit);
+		const db = platform?.env?.DB;
+		return db ? getClickLogsFromD1(db, shortCode, limit) : [];
 	}
 
 	const code = sanitizeCode(shortCode);
-	const result = await queryAnalytics(accountId, apiToken,
-		`SELECT timestamp as clicked_at, blob1 as country, blob2 as city, blob3 as region, blob4 as device_type, blob5 as referer FROM nah_clicks WHERE index1 = '${code}' ORDER BY timestamp DESC LIMIT ${limit}`
-	);
+	try {
+		const result = await queryAnalytics(accountId, apiToken,
+			`SELECT timestamp as clicked_at, blob1 as country, blob2 as city, blob3 as region, blob4 as device_type, blob5 as referer FROM nah_clicks WHERE index1 = '${code}' ORDER BY timestamp DESC LIMIT ${limit}`
+		);
 
-	return result.data.map((row, i) => ({
-		id: i,
-		short_code: shortCode,
-		clicked_at: row.clicked_at as string,
-		country: (row.country as string) || null,
-		city: (row.city as string) || null,
-		region: (row.region as string) || null,
-		device_type: (row.device_type as string) || null,
-		referer: (row.referer as string) || null
-	}));
+		return result.data.map((row, i) => ({
+			id: i,
+			short_code: shortCode,
+			clicked_at: row.clicked_at as string,
+			country: (row.country as string) || null,
+			city: (row.city as string) || null,
+			region: (row.region as string) || null,
+			device_type: (row.device_type as string) || null,
+			referer: (row.referer as string) || null
+		}));
+	} catch {
+		const db = platform?.env?.DB;
+		return db ? getClickLogsFromD1(db, shortCode, limit) : [];
+	}
 }
 
 /** Get aggregated click statistics */
@@ -331,35 +364,46 @@ export async function getClickStats(
 	const apiToken = platform?.env?.CF_ANALYTICS_TOKEN;
 
 	if (!accountId || !apiToken) {
-		return getClickStatsFromD1(getDB(platform), shortCode);
+		const db = platform?.env?.DB;
+		return db
+			? getClickStatsFromD1(db, shortCode)
+			: { available: false, total: 0, byCountry: [], byDay: [], byDevice: [], byReferer: [] };
 	}
 
 	const code = sanitizeCode(shortCode);
 	const ds = 'nah_clicks';
 
-	const [totalResult, countryResult, dayResult, deviceResult, refererResult] = await Promise.all([
-		queryAnalytics(accountId, apiToken,
-			`SELECT count() as total FROM ${ds} WHERE index1 = '${code}'`),
-		queryAnalytics(accountId, apiToken,
-			`SELECT blob1 as country, count() as count FROM ${ds} WHERE index1 = '${code}' AND blob1 != '' GROUP BY blob1 ORDER BY count DESC LIMIT 20`),
-		queryAnalytics(accountId, apiToken,
-			`SELECT toDate(timestamp) as date, count() as count FROM ${ds} WHERE index1 = '${code}' GROUP BY date ORDER BY date DESC LIMIT 30`),
-		queryAnalytics(accountId, apiToken,
-			`SELECT blob4 as device, count() as count FROM ${ds} WHERE index1 = '${code}' AND blob4 != '' GROUP BY blob4 ORDER BY count DESC`),
-		queryAnalytics(accountId, apiToken,
-			`SELECT IF(blob5 = '', 'Direct', blob5) as referer, count() as count FROM ${ds} WHERE index1 = '${code}' GROUP BY referer ORDER BY count DESC LIMIT 10`)
-	]);
+	try {
+		const [totalResult, countryResult, dayResult, deviceResult, refererResult] = await Promise.all([
+			queryAnalytics(accountId, apiToken,
+				`SELECT count() as total FROM ${ds} WHERE index1 = '${code}'`),
+			queryAnalytics(accountId, apiToken,
+				`SELECT blob1 as country, count() as count FROM ${ds} WHERE index1 = '${code}' AND blob1 != '' GROUP BY blob1 ORDER BY count DESC LIMIT 20`),
+			queryAnalytics(accountId, apiToken,
+				`SELECT toDate(timestamp) as date, count() as count FROM ${ds} WHERE index1 = '${code}' GROUP BY date ORDER BY date DESC LIMIT 30`),
+			queryAnalytics(accountId, apiToken,
+				`SELECT blob4 as device, count() as count FROM ${ds} WHERE index1 = '${code}' AND blob4 != '' GROUP BY blob4 ORDER BY count DESC`),
+			queryAnalytics(accountId, apiToken,
+				`SELECT IF(blob5 = '', 'Direct', blob5) as referer, count() as count FROM ${ds} WHERE index1 = '${code}' GROUP BY referer ORDER BY count DESC LIMIT 10`)
+		]);
 
-	return {
-		total: (totalResult.data[0]?.total as number) ?? 0,
-		byCountry: countryResult.data as { country: string; count: number }[],
-		byDay: dayResult.data as { date: string; count: number }[],
-		byDevice: deviceResult.data as { device: string; count: number }[],
-		byReferer: refererResult.data as { referer: string; count: number }[]
-	};
+		return {
+			available: true,
+			total: (totalResult.data[0]?.total as number) ?? 0,
+			byCountry: countryResult.data as { country: string; count: number }[],
+			byDay: dayResult.data as { date: string; count: number }[],
+			byDevice: deviceResult.data as { device: string; count: number }[],
+			byReferer: refererResult.data as { referer: string; count: number }[]
+		};
+	} catch {
+		const db = platform?.env?.DB;
+		return db
+			? getClickStatsFromD1(db, shortCode)
+			: { available: false, total: 0, byCountry: [], byDay: [], byDevice: [], byReferer: [] };
+	}
 }
 
-/** D1 fallback for click logs (used when Analytics Engine is not configured) */
+/** D1 fallback for historical click logs when Analytics Engine is not configured */
 async function getClickLogsFromD1(
 	db: D1Database,
 	shortCode: string,
@@ -374,7 +418,7 @@ async function getClickLogsFromD1(
 	return results;
 }
 
-/** D1 fallback for click stats (used when Analytics Engine is not configured) */
+/** D1 fallback for historical click stats when Analytics Engine is not configured */
 async function getClickStatsFromD1(db: D1Database, shortCode: string): Promise<ClickStats> {
 	const [totalRow, byCountry, byDay, byDevice, byReferer] = await Promise.all([
 		db
@@ -407,8 +451,10 @@ async function getClickStatsFromD1(db: D1Database, shortCode: string): Promise<C
 			.all<{ referer: string; count: number }>()
 	]);
 
+	const total = totalRow?.total ?? 0;
 	return {
-		total: totalRow?.total ?? 0,
+		available: total > 0,
+		total,
 		byCountry: byCountry.results,
 		byDay: byDay.results,
 		byDevice: byDevice.results,

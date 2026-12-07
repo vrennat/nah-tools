@@ -12,6 +12,7 @@
 
 	let destinationUrl = $state('');
 	let scanCount = $state(0);
+	let analyticsAvailable = $state(true);
 	let createdAt = $state('');
 	let isActive = $state(true);
 	let isFlagged = $state(false);
@@ -37,6 +38,12 @@
 				body: JSON.stringify({ short_code: data.code, passphrase })
 			});
 
+			if (res.status === 429) {
+				const body = (await res.json().catch(() => null)) as { message?: string } | null;
+				authError = body?.message ?? 'Too many failed attempts. Try again later.';
+				return;
+			}
+
 			if (res.status === 403) {
 				authError = 'Invalid passphrase';
 				return;
@@ -52,10 +59,11 @@
 				return;
 			}
 
-			const info = await res.json() as { destination_url: string; scan_count: number; created_at: string; is_active: number; disabled_reason?: string | null; label: string | null };
+			const info = await res.json() as { destination_url: string; scan_count: number; analytics_available?: boolean; created_at: string; is_active: number; disabled_reason?: string | null; label: string | null };
 			destinationUrl = info.destination_url;
 			newUrl = info.destination_url;
 			scanCount = info.scan_count;
+			analyticsAvailable = info.analytics_available ?? true;
 			createdAt = info.created_at;
 			isActive = info.is_active === 1;
 			isFlagged = !isActive && !!info.disabled_reason;
@@ -166,7 +174,11 @@
 			<div class="grid grid-cols-3 gap-4 text-center">
 				<div>
 					<p class="text-xs font-medium text-text-muted">Scans</p>
-					<p class="mt-0.5 text-lg font-semibold text-text">{scanCount}</p>
+					{#if analyticsAvailable}
+						<p class="mt-0.5 text-lg font-semibold text-text">{scanCount}</p>
+					{:else}
+						<p class="mt-0.5 text-sm text-text-muted">Analytics unavailable right now.</p>
+					{/if}
 				</div>
 				<div>
 					<p class="text-xs font-medium text-text-muted">Created</p>

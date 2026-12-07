@@ -1,4 +1,5 @@
 import { json, error } from '@sveltejs/kit';
+import { isNonEmptyString, optionalString, readJson } from '$server/http';
 import type { RequestHandler } from './$types';
 import {
 	getDB,
@@ -17,29 +18,51 @@ import { normalizeUrl } from '$utils/url';
 import {
 	assertModelBudget,
 	assertNotFlagged,
+	FLAGGED_LINK_MESSAGE,
 	gateDestinationOrThrow,
-	refuseFlaggedChangeForOwner,
 	scheduleRecheck,
 	servedUrl
 } from '$server/link-gate/route';
 
+function parseUtm(raw: unknown): {
+	source?: string;
+	medium?: string;
+	campaign?: string;
+	term?: string;
+	content?: string;
+} | undefined {
+	if (raw === undefined || raw === null) return undefined;
+	if (typeof raw !== 'object' || Array.isArray(raw)) {
+		throw error(400, 'utm must be an object');
+	}
+	const obj = raw as Record<string, unknown>;
+	const source = optionalString(obj.source, 'utm.source', true) ?? undefined;
+	const medium = optionalString(obj.medium, 'utm.medium', true) ?? undefined;
+	const campaign = optionalString(obj.campaign, 'utm.campaign', true) ?? undefined;
+	const term = optionalString(obj.term, 'utm.term', true) ?? undefined;
+	const content = optionalString(obj.content, 'utm.content', true) ?? undefined;
+	if (source && source.length > 200) throw error(400, 'utm_source must be 200 characters or fewer');
+	if (medium && medium.length > 200) throw error(400, 'utm_medium must be 200 characters or fewer');
+	if (campaign && campaign.length > 200) throw error(400, 'utm_campaign must be 200 characters or fewer');
+	if (term && term.length > 200) throw error(400, 'utm_term must be 200 characters or fewer');
+	if (content && content.length > 200) throw error(400, 'utm_content must be 200 characters or fewer');
+	return { source, medium, campaign, term, content };
+}
+
 export const POST: RequestHandler = async ({ request, platform }) => {
 	const db = getDB(platform);
 
-	const body = (await request.json()) as {
-		url: string;
-		passphrase?: string;
-		alias?: string;
-		label?: string;
-		expires_at?: string;
-		utm?: { source?: string; medium?: string; campaign?: string; term?: string; content?: string };
-		turnstile_token?: string;
-	};
-	const { url, passphrase, alias, label, expires_at, utm, turnstile_token } = body;
-
-	if (!url || typeof url !== 'string') {
+	const body = await readJson(request);
+	const url = body.url;
+	if (!isNonEmptyString(url)) {
 		throw error(400, 'URL is required');
 	}
+	const passphrase = optionalString(body.passphrase, 'passphrase', true) ?? undefined;
+	const alias = optionalString(body.alias, 'alias', true) ?? undefined;
+	const label = optionalString(body.label, 'label', true) ?? undefined;
+	const expires_at = optionalString(body.expires_at, 'expires_at', true) ?? undefined;
+	const turnstile_token = optionalString(body.turnstile_token, 'turnstile_token', true) ?? undefined;
+	const utm = parseUtm(body.utm);
 
 	const normalizedUrl = normalizeUrl(url);
 
@@ -94,13 +117,6 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 	if (label && label.length > 200) {
 		throw error(400, 'label must be 200 characters or fewer');
 	}
-	if (utm) {
-		if (utm.source && utm.source.length > 200) throw error(400, 'utm_source must be 200 characters or fewer');
-		if (utm.medium && utm.medium.length > 200) throw error(400, 'utm_medium must be 200 characters or fewer');
-		if (utm.campaign && utm.campaign.length > 200) throw error(400, 'utm_campaign must be 200 characters or fewer');
-		if (utm.term && utm.term.length > 200) throw error(400, 'utm_term must be 200 characters or fewer');
-		if (utm.content && utm.content.length > 200) throw error(400, 'utm_content must be 200 characters or fewer');
-	}
 
 	// Hash passphrase if provided, otherwise anonymous
 	let passphraseHash = '';
@@ -140,22 +156,22 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 	return json(response, { status: 201 });
 };
 
-export const PUT: RequestHandler = async ({ request, platform }) => {
+export const PUT: RequestHandler = async (event) => {
+	const { request, platform } = event;
 	const db = getDB(platform);
 
-	const body = (await request.json()) as {
-		short_code: string;
-		passphrase: string;
-		url: string;
-		utm?: { source?: string; medium?: string; campaign?: string; term?: string; content?: string };
-	};
+	const body = await readJson(request);
 	const { short_code, passphrase, url } = body;
 
-	if (!short_code || !passphrase || !url) {
+	if (!isNonEmptyString(short_code) || !isNonEmptyString(passphrase) || !isNonEmptyString(url)) {
 		throw error(400, 'short_code, passphrase, and url are required');
 	}
-	// The owner of a flagged link learns why before anything is charged.
-	await refuseFlaggedChangeForOwner(db, short_code, passphrase);
+	const utm = parseUtm(body.utm);
+
+	// Authenticate and enforce passphrase throttling before charging any
+	// destination budgets, and refuse flagged links with 409 before any charges.
+	const existing = await authenticateRedirect(db, short_code, passphrase, event);
+	assertNotFlagged(existing);
 
 	const normalizedUrl = normalizeUrl(url);
 
@@ -170,53 +186,62 @@ export const PUT: RequestHandler = async ({ request, platform }) => {
 	const budget = await assertModelBudget(platform, request, normalizedUrl);
 	await enforceCreationLimits(platform, request, passphrase);
 
-	const existing = await authenticateRedirect(db, short_code, passphrase);
-	assertNotFlagged(existing);
-
-	const gateUrl = servedUrl(normalizedUrl, body.utm);
+	const gateUrl = servedUrl(normalizedUrl, utm);
 	const decision = await gateDestinationOrThrow(platform, db, gateUrl, { budget });
 
-	// Update destination URL
-	await db
+	// Update destination URL on the authenticated row's canonical short_code only
+	// while it has not been concurrently flagged by a background recheck.
+	const updateRes = await db
 		.prepare(
 			`UPDATE redirects SET destination_url = ?, utm_source = ?, utm_medium = ?, utm_campaign = ?, utm_term = ?, utm_content = ?, updated_at = datetime('now')
-			 WHERE short_code = ? OR custom_alias = ?`
+			 WHERE short_code = ? AND (disabled_reason IS NULL OR disabled_reason != 'destination_flagged')`
 		)
 		.bind(
 			normalizedUrl,
-			body.utm?.source ?? null,
-			body.utm?.medium ?? null,
-			body.utm?.campaign ?? null,
-			body.utm?.term ?? null,
-			body.utm?.content ?? null,
-			short_code,
-			short_code
+			utm?.source ?? null,
+			utm?.medium ?? null,
+			utm?.campaign ?? null,
+			utm?.term ?? null,
+			utm?.content ?? null,
+			existing.short_code
 		)
 		.run();
 
-	await invalidateRedirectCache(getKV(platform), db, short_code);
+	if ((updateRes.meta?.changes ?? 0) === 0) {
+		const latest = await db
+			.prepare('SELECT disabled_reason FROM redirects WHERE short_code = ?')
+			.bind(existing.short_code)
+			.first<{ disabled_reason?: string | null }>();
+		if (latest?.disabled_reason === 'destination_flagged') {
+			throw error(409, FLAGGED_LINK_MESSAGE);
+		}
+		throw error(404, 'Dynamic code not found');
+	}
+
 	scheduleRecheck(platform, db, decision, {
 		shortCode: existing.short_code,
 		storedUrl: normalizedUrl,
-		storedUtm: body.utm,
+		storedUtm: utm,
 		gateUrl,
 		budget
 	});
+	await invalidateRedirectCache(getKV(platform), db, existing.short_code);
 	return json({ success: true });
 };
 
-export const DELETE: RequestHandler = async ({ request, platform }) => {
+export const DELETE: RequestHandler = async (event) => {
+	const { request, platform } = event;
 	const db = getDB(platform);
 
-	const body = (await request.json()) as { short_code: string; passphrase: string };
+	const body = await readJson(request);
 	const { short_code, passphrase } = body;
 
-	if (!short_code || !passphrase) {
+	if (!isNonEmptyString(short_code) || !isNonEmptyString(passphrase)) {
 		throw error(400, 'short_code and passphrase are required');
 	}
 
-	await authenticateRedirect(db, short_code, passphrase);
-	await deactivateRedirect(db, short_code);
-	await invalidateRedirectCache(getKV(platform), db, short_code);
+	const existing = await authenticateRedirect(db, short_code, passphrase, event);
+	await deactivateRedirect(db, existing.short_code);
+	await invalidateRedirectCache(getKV(platform), db, existing.short_code);
 	return json({ success: true });
 };

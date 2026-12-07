@@ -72,4 +72,42 @@ describe('redirect worker', () => {
 		expect(res.status).toBe(302);
 		expect(res.headers.get('location')).toBe('https://ok.example/');
 	});
+
+	it('ignores a cached alias row under a colliding slug and resolves canonical short_code precedence from D1', async () => {
+		const { migratedDb } = await import('$server/sqlite-d1');
+		const { db, sqlite } = migratedDb();
+		sqlite
+			.prepare(
+				"INSERT INTO redirects (short_code, destination_url, passphrase_hash, is_active, source) VALUES ('shared01', 'https://canonical.example/', '', 1, 'link')"
+			)
+			.run();
+		sqlite
+			.prepare(
+				"INSERT INTO redirects (short_code, custom_alias, destination_url, passphrase_hash, is_active, source) VALUES ('other002', 'shared01', 'https://alias.example/', '', 1, 'link')"
+			)
+			.run();
+
+		// Pre-populate KV with a stale alias entry under redirect:shared01 (short_code !== 'shared01')
+		const store = new Map<string, string>([
+			[
+				'redirect:shared01',
+				JSON.stringify({ ...base, short_code: 'other002', destination_url: 'https://alias.example/', is_active: 1 })
+			]
+		]);
+		const kv = {
+			get: async (k: string, type?: string) => {
+				const v = store.get(k) ?? null;
+				return v && type === 'json' ? JSON.parse(v) : v;
+			},
+			put: async (k: string, v: string) => void store.set(k, v)
+		};
+
+		const res = await worker.fetch(
+			new Request('https://go.nah.tools/shared01'),
+			{ KV: kv, DB: db, CLICKS: { writeDataPoint: () => {} } } as never,
+			ctx as never
+		);
+		expect(res.status).toBe(302);
+		expect(res.headers.get('location')).toBe('https://canonical.example/');
+	});
 });

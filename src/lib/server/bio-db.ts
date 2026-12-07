@@ -5,18 +5,28 @@
 import { error } from '@sveltejs/kit';
 import type { BioProfile, BioLink, BioClickStats } from '$bio/types';
 import { verifyPassphrase } from '$server/auth';
+import { withPassphraseLimit, type LimitEvent } from '$server/passphrase-limit';
 
-/** Look up a profile and verify passphrase, or throw */
+/** Look up a profile and verify passphrase (throttled on canonical handle), or throw */
 export async function authenticateProfile(
 	db: D1Database,
 	handle: string,
-	passphrase: string
+	passphrase: string,
+	event?: LimitEvent
 ): Promise<BioProfile> {
-	const profile = await getProfile(db, handle);
+	let profile: BioProfile | null;
+	try {
+		profile = await getProfile(db, handle);
+	} catch {
+		console.error(JSON.stringify({ event: 'auth_lookup_error', reason: 'profile_read_failed' }));
+		throw error(503, 'Authentication temporarily unavailable. Please try again later.');
+	}
 	if (!profile) throw error(404, 'Profile not found');
-	const valid = await verifyPassphrase(passphrase, profile.passphrase_hash);
-	if (!valid) throw error(403, 'Invalid passphrase');
-	return profile;
+	return withPassphraseLimit(event, `bio:${profile.handle}`, async () => {
+		const valid = await verifyPassphrase(passphrase, profile.passphrase_hash);
+		if (!valid) throw error(403, 'Invalid passphrase');
+		return profile;
+	});
 }
 
 /** Get a profile by handle */
@@ -140,7 +150,19 @@ export async function incrementViewCount(db: D1Database, handle: string): Promis
 
 // --- Bio Links ---
 
-/** Add a link to a profile */
+/** Maximum number of links allowed on a single bio profile (matches reorder batch cap). */
+export const MAX_BIO_LINKS = 200;
+
+/** Count total links belonging to a profile. */
+export async function countBioLinks(db: D1Database, handle: string): Promise<number> {
+	const row = await db
+		.prepare('SELECT COUNT(*) as count FROM bio_links WHERE profile_handle = ?')
+		.bind(handle)
+		.first<{ count: number }>();
+	return row?.count ?? 0;
+}
+
+/** Add a link to a profile, atomically enforcing MAX_BIO_LINKS. */
 export async function addBioLink(
 	db: D1Database,
 	handle: string,
@@ -152,13 +174,14 @@ export async function addBioLink(
 	const result = await db
 		.prepare(
 			`INSERT INTO bio_links (profile_handle, url, title, icon, order_index)
-			 VALUES (?, ?, ?, ?, ?)
+			 SELECT ?1, ?2, ?3, ?4, ?5
+			 WHERE (SELECT COUNT(*) FROM bio_links WHERE profile_handle = ?1) < ?6
 			 RETURNING *`
 		)
-		.bind(handle, url, title, icon, orderIndex)
+		.bind(handle, url, title, icon, orderIndex, MAX_BIO_LINKS)
 		.first<BioLink>();
 
-	if (!result) throw new Error('Failed to add link');
+	if (!result) throw error(400, `Profiles can have at most ${MAX_BIO_LINKS} links`);
 	return result;
 }
 
@@ -199,22 +222,58 @@ export async function updateBioLink(
 		.run();
 }
 
-/** Delete a bio link (scoped to handle for ownership safety) */
+/** Delete a bio link and all click logs referencing it atomically once ownership is verified */
 export async function deleteBioLink(db: D1Database, handle: string, linkId: number): Promise<void> {
-	await db.prepare('DELETE FROM bio_links WHERE id = ? AND profile_handle = ?').bind(linkId, handle).run();
+	await db.batch([
+		db
+			.prepare(
+				`DELETE FROM bio_click_logs
+				 WHERE link_id = ?1
+				   AND EXISTS (
+				     SELECT 1 FROM bio_links WHERE id = ?1 AND profile_handle = ?2
+				   )`
+			)
+			.bind(linkId, handle),
+		db
+			.prepare('DELETE FROM bio_links WHERE id = ?1 AND profile_handle = ?2')
+			.bind(linkId, handle)
+	]);
 }
 
-/** Reorder links by setting order_index from an ordered array of IDs */
+/**
+ * Atomically reorder links by setting order_index from an ordered array of IDs.
+ * Returns false (making no changes) when orderedIds does not exactly match the
+ * profile's current set of link IDs (for example after another tab added or
+ * deleted a link).
+ */
 export async function reorderBioLinks(
 	db: D1Database,
 	handle: string,
 	orderedIds: number[]
-): Promise<void> {
-	const stmt = db.prepare(
-		'UPDATE bio_links SET order_index = ? WHERE id = ? AND profile_handle = ?'
-	);
-	const batch = orderedIds.map((id, index) => stmt.bind(index, id, handle));
-	await db.batch(batch);
+): Promise<boolean> {
+	if (orderedIds.length === 0) {
+		return (await countBioLinks(db, handle)) === 0;
+	}
+	const idsJson = JSON.stringify(orderedIds);
+	const res = await db
+		.prepare(
+			`UPDATE bio_links
+			 SET order_index = (
+			   SELECT CAST(key AS INTEGER)
+			   FROM json_each(?1)
+			   WHERE value = bio_links.id
+			 )
+			 WHERE profile_handle = ?2
+			   AND (SELECT COUNT(*) FROM bio_links WHERE profile_handle = ?2) = ?3
+			   AND (
+			     SELECT COUNT(*) FROM bio_links
+			     WHERE profile_handle = ?2
+			       AND id IN (SELECT value FROM json_each(?1))
+			   ) = ?3`
+		)
+		.bind(idsJson, handle, orderedIds.length)
+		.run();
+	return (res.meta?.changes ?? 0) === orderedIds.length;
 }
 
 /** Get all links for a profile (including inactive, for management) */
@@ -228,32 +287,34 @@ export async function getAllBioLinks(db: D1Database, handle: string): Promise<Bi
 
 // --- Click Tracking ---
 
-/** Log a click on a bio link (validates link belongs to handle) */
+/** Log a click on a bio link atomically (only when both profile and link exist and are active) */
 export async function logBioClick(
 	db: D1Database,
 	handle: string,
 	linkId: number,
 	meta: { country?: string; deviceType?: string; referer?: string }
 ): Promise<void> {
-	// Verify the link belongs to this handle and is active
-	const link = await db
-		.prepare('SELECT 1 FROM bio_links WHERE id = ? AND profile_handle = ? AND is_active = 1')
-		.bind(linkId, handle)
-		.first();
-	if (!link) return; // Silently ignore mismatched or inactive links
-
-	await db
-		.prepare(
-			'INSERT INTO bio_click_logs (profile_handle, link_id, country, device_type, referer) VALUES (?, ?, ?, ?, ?)'
-		)
-		.bind(handle, linkId, meta.country ?? null, meta.deviceType ?? null, meta.referer ?? null)
-		.run();
-
-	// Also increment the denormalized click_count on the link
-	await db
-		.prepare('UPDATE bio_links SET click_count = click_count + 1 WHERE id = ? AND profile_handle = ?')
-		.bind(linkId, handle)
-		.run();
+	await db.batch([
+		db
+			.prepare(
+				`INSERT INTO bio_click_logs (profile_handle, link_id, country, device_type, referer)
+				 SELECT bl.profile_handle, bl.id, ?3, ?4, ?5
+				 FROM bio_links bl
+				 JOIN bio_profiles bp ON bp.handle = bl.profile_handle
+				 WHERE bl.id = ?1 AND bl.profile_handle = ?2 AND bl.is_active = 1 AND bp.is_active = 1`
+			)
+			.bind(linkId, handle, meta.country ?? null, meta.deviceType ?? null, meta.referer ?? null),
+		db
+			.prepare(
+				`UPDATE bio_links
+				 SET click_count = click_count + 1
+				 WHERE id = ?1 AND profile_handle = ?2 AND is_active = 1
+				   AND EXISTS (
+				     SELECT 1 FROM bio_profiles WHERE handle = ?2 AND is_active = 1
+				   )`
+			)
+			.bind(linkId, handle)
+	]);
 }
 
 /** Get aggregated click stats for a profile */

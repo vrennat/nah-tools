@@ -35,6 +35,7 @@
 	let deactivateLoading = $state(false);
 	let showDeactivateConfirm = $state(false);
 
+	let analyticsAvailable = $state(true);
 	let copied = $state(false);
 	let qrInstance: any = $state(null);
 
@@ -68,6 +69,12 @@
 				body: JSON.stringify({ short_code: data.code, passphrase })
 			});
 
+			if (res.status === 429) {
+				const body = (await res.json().catch(() => null)) as { message?: string } | null;
+				authError = body?.message ?? 'Too many failed attempts. Try again later.';
+				return;
+			}
+
 			if (res.status === 403) {
 				authError = 'Invalid passphrase';
 				return;
@@ -91,6 +98,7 @@
 				label: string | null;
 				expires_at: string | null;
 				stats: {
+					available: boolean;
 					total: number;
 					byCountry: { country: string; count: number }[];
 					byDay: { date: string; count: number }[];
@@ -100,6 +108,7 @@
 			};
 			destinationUrl = info.destination_url;
 			newUrl = info.destination_url;
+			analyticsAvailable = info.stats?.available ?? true;
 			totalClicks = info.stats?.total ?? 0;
 			clicksByDay = info.stats?.byDay ?? [];
 			topCountries = info.stats?.byCountry ?? [];
@@ -254,7 +263,11 @@
 		<div class="rounded-xl border border-border bg-surface p-6 shadow-sm space-y-6">
 			<div class="text-center">
 				<p class="text-xs font-medium text-text-muted">Total Clicks</p>
-				<p class="mt-1 text-4xl font-bold text-text">{totalClicks.toLocaleString()}</p>
+				{#if analyticsAvailable}
+					<p class="mt-1 text-4xl font-bold text-text">{totalClicks.toLocaleString()}</p>
+				{:else}
+					<p class="mt-1 text-sm text-text-muted">Analytics unavailable right now.</p>
+				{/if}
 			</div>
 
 			{#if clicksByDay.length > 0}

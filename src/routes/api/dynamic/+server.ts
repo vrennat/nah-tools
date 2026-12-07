@@ -1,4 +1,5 @@
 import { json, error } from '@sveltejs/kit';
+import { isNonEmptyString, optionalString, readJson } from '$server/http';
 import type { RequestHandler } from './$types';
 import { getDB, getKV, authenticateRedirect, generateShortCode, createRedirect, updateRedirect, deactivateRedirect, invalidateRedirectCache } from '$server/db';
 import { hashPassphrase } from '$server/auth';
@@ -7,8 +8,8 @@ import { enforceCreationLimits } from '$server/creation-limits';
 import {
 	assertModelBudget,
 	assertNotFlagged,
+	FLAGGED_LINK_MESSAGE,
 	gateDestinationOrThrow,
-	refuseFlaggedChangeForOwner,
 	scheduleRecheck,
 	servedUrl
 } from '$server/link-gate/route';
@@ -16,17 +17,20 @@ import {
 export const POST: RequestHandler = async ({ request, platform }) => {
 	const db = getDB(platform);
 
-	const body = (await request.json()) as { url: string; passphrase: string; label?: string; turnstile_token?: string };
-	const { url, passphrase, label, turnstile_token } = body;
+	const body = await readJson(request);
+	const url = body.url;
+	const passphrase = body.passphrase;
+	const label = optionalString(body.label, 'label', true) ?? undefined;
+	const turnstile_token = optionalString(body.turnstile_token, 'turnstile_token', true) ?? undefined;
 
-	if (!url || typeof url !== 'string') {
+	if (!isNonEmptyString(url)) {
 		throw error(400, 'URL is required');
 	}
 	const safety = await validateUrlSafety(url, db);
 	if (!safety.safe) {
 		throw error(400, safety.reason || 'URL is not allowed');
 	}
-	if (!passphrase || typeof passphrase !== 'string') {
+	if (!isNonEmptyString(passphrase)) {
 		throw error(400, 'Passphrase is required');
 	}
 	if (passphrase.length < 8) {
@@ -68,17 +72,21 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 	);
 };
 
-export const PUT: RequestHandler = async ({ request, platform }) => {
+export const PUT: RequestHandler = async (event) => {
+	const { request, platform } = event;
 	const db = getDB(platform);
 
-	const body = (await request.json()) as { short_code: string; passphrase: string; url: string };
+	const body = await readJson(request);
 	const { short_code, passphrase, url } = body;
 
-	if (!short_code || !passphrase || !url) {
+	if (!isNonEmptyString(short_code) || !isNonEmptyString(passphrase) || !isNonEmptyString(url)) {
 		throw error(400, 'short_code, passphrase, and url are required');
 	}
-	// The owner of a flagged link learns why before anything is charged.
-	await refuseFlaggedChangeForOwner(db, short_code, passphrase);
+	// Authenticate and enforce passphrase throttling before charging any
+	// destination budgets, and refuse flagged links with 409 before any charges.
+	const existing = await authenticateRedirect(db, short_code, passphrase, event);
+	assertNotFlagged(existing);
+
 	const safety = await validateUrlSafety(url, db);
 	if (!safety.safe) {
 		throw error(400, safety.reason || 'URL is not allowed');
@@ -87,9 +95,6 @@ export const PUT: RequestHandler = async ({ request, platform }) => {
 	// Destination changes share the creation budget.
 	const budget = await assertModelBudget(platform, request, url);
 	await enforceCreationLimits(platform, request, passphrase);
-
-	const existing = await authenticateRedirect(db, short_code, passphrase);
-	assertNotFlagged(existing);
 	// This endpoint also reaches short links, whose stored UTM parameters it
 	// keeps; the redirect worker appends them, so the gate must judge them too.
 	const storedUtm = {
@@ -101,24 +106,36 @@ export const PUT: RequestHandler = async ({ request, platform }) => {
 	};
 	const gateUrl = servedUrl(url, storedUtm);
 	const decision = await gateDestinationOrThrow(platform, db, gateUrl, { budget });
-	await updateRedirect(db, short_code, url);
+	const updated = await updateRedirect(db, existing.short_code, url, storedUtm);
+	if (!updated) {
+		const latest = await db
+			.prepare('SELECT disabled_reason FROM redirects WHERE short_code = ?')
+			.bind(existing.short_code)
+			.first<{ disabled_reason?: string | null }>();
+		if (!latest) throw error(404, 'Dynamic code not found');
+		if (latest.disabled_reason === 'destination_flagged') {
+			throw error(409, FLAGGED_LINK_MESSAGE);
+		}
+		throw error(409, 'Link parameters changed concurrently. Please try again.');
+	}
 	scheduleRecheck(platform, db, decision, { shortCode: existing.short_code, storedUrl: url, storedUtm, gateUrl, budget });
-	await invalidateRedirectCache(getKV(platform), db, short_code);
+	await invalidateRedirectCache(getKV(platform), db, existing.short_code);
 	return json({ success: true });
 };
 
-export const DELETE: RequestHandler = async ({ request, platform }) => {
+export const DELETE: RequestHandler = async (event) => {
+	const { request, platform } = event;
 	const db = getDB(platform);
 
-	const body = (await request.json()) as { short_code: string; passphrase: string };
+	const body = await readJson(request);
 	const { short_code, passphrase } = body;
 
-	if (!short_code || !passphrase) {
+	if (!isNonEmptyString(short_code) || !isNonEmptyString(passphrase)) {
 		throw error(400, 'short_code and passphrase are required');
 	}
 
-	await authenticateRedirect(db, short_code, passphrase);
-	await deactivateRedirect(db, short_code);
-	await invalidateRedirectCache(getKV(platform), db, short_code);
+	const existing = await authenticateRedirect(db, short_code, passphrase, event);
+	await deactivateRedirect(db, existing.short_code);
+	await invalidateRedirectCache(getKV(platform), db, existing.short_code);
 	return json({ success: true });
 };

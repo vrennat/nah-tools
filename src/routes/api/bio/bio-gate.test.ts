@@ -271,18 +271,20 @@ describe('POST /api/bio (create with initial links)', () => {
 		expect(fetched).toEqual([]);
 	});
 
-	it('skips malformed link entries instead of failing', async () => {
-		const res = await profiles.POST({
-			request: req('POST', {
-				handle: 'kate',
-				display_name: 'K',
-				passphrase: 'correct horse',
-				links: [null, { url: 5, title: 'x' }, { url: 'https://ok.example/', title: 'Good' }]
-			}),
-			platform: platform()
-		} as never);
-		expect(res.status).toBe(201);
-		expect(linkUrls()).toEqual(['https://ok.example/']);
+	it('rejects malformed link entries with 400 before creating a profile', async () => {
+		await expect(
+			profiles.POST({
+				request: req('POST', {
+					handle: 'kate',
+					display_name: 'K',
+					passphrase: 'correct horse',
+					links: [null, { url: 5, title: 'x' }, { url: 'https://ok.example/', title: 'Good' }]
+				}),
+				platform: platform()
+			} as never)
+		).rejects.toMatchObject({ status: 400 });
+		expect(fetched).toEqual([]);
+		expect(sqlite.prepare('SELECT COUNT(*) AS n FROM bio_profiles').get()).toEqual({ n: 0 });
 	});
 
 	it('refuses more than 20 initial links', async () => {

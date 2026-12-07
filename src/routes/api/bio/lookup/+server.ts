@@ -1,19 +1,21 @@
 import { json, error } from '@sveltejs/kit';
+import { isNonEmptyString, readJson } from '$server/http';
 import type { RequestHandler } from './$types';
 import { getDB } from '$server/db';
 import { authenticateProfile, getAllBioLinks, getBioClickStats } from '$server/bio-db';
 
-export const POST: RequestHandler = async ({ request, platform }) => {
+export const POST: RequestHandler = async (event) => {
+	const { request, platform } = event;
 	const db = getDB(platform);
 
-	const body = (await request.json()) as { handle: string; passphrase: string };
+	const body = await readJson(request);
 	const { handle, passphrase } = body;
 
-	if (!handle || !passphrase) {
+	if (!isNonEmptyString(handle) || !isNonEmptyString(passphrase)) {
 		throw error(400, 'handle and passphrase are required');
 	}
 
-	const profile = await authenticateProfile(db, handle, passphrase);
+	const profile = await authenticateProfile(db, handle, passphrase, event);
 	const links = await getAllBioLinks(db, handle);
 	const stats = await getBioClickStats(db, handle);
 

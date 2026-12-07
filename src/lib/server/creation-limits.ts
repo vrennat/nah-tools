@@ -51,23 +51,53 @@ function toHex(buf: ArrayBuffer): string {
 /**
  * The part of a client address that identifies one network. IPv6 clients
  * usually control a whole /64, so per-address limits would be trivial to
- * rotate around; IPv4 addresses are used as-is.
+ * rotate around; IPv4 addresses are used as-is. Mixed IPv6/IPv4 literals and
+ * compressed/expanded forms are normalized to 8 full 16-bit groups first so
+ * equivalent addresses always land in the same bucket.
  */
 export function networkKey(ip: string): string {
-	if (!ip.includes(':')) return ip;
-	// IPv4-mapped IPv6 (::ffff:203.0.113.7): key on the IPv4 address.
-	const mapped = ip.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i);
-	if (mapped) return mapped[1];
-	ip = ip.split('%')[0];
-	const [head, tail = ''] = ip.toLowerCase().split('::');
+	const cleaned = ip.split('%')[0].trim().toLowerCase();
+	if (!cleaned.includes(':')) return cleaned;
+
+	// Replace an embedded dotted-quad IPv4 suffix (which occupies two 16-bit groups)
+	// with its two hex groups before expanding `::`.
+	let normalized = cleaned;
+	const v4Tail = normalized.match(/^(.*:)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+	if (v4Tail) {
+		const octets = [v4Tail[2], v4Tail[3], v4Tail[4], v4Tail[5]].map(Number);
+		if (octets.every((n) => Number.isInteger(n) && n >= 0 && n <= 255)) {
+			const hi = ((octets[0] << 8) | octets[1]).toString(16);
+			const lo = ((octets[2] << 8) | octets[3]).toString(16);
+			normalized = `${v4Tail[1]}${hi}:${lo}`;
+		}
+	}
+
+	const [head, tail] = normalized.split('::');
 	const headGroups = head ? head.split(':') : [];
-	const tailGroups = tail ? tail.split(':') : [];
-	const missing = 8 - headGroups.length - tailGroups.length;
-	const groups = [...headGroups, ...Array(Math.max(missing, 0)).fill('0'), ...tailGroups];
-	return groups
-		.slice(0, 4)
-		.map((g) => g.padStart(4, '0'))
-		.join(':') + '::/64';
+	const tailGroups = tail !== undefined ? (tail ? tail.split(':') : []) : [];
+	const missing = tail !== undefined ? Math.max(0, 8 - headGroups.length - tailGroups.length) : 0;
+	const groups = [...headGroups, ...Array(missing).fill('0'), ...tailGroups]
+		.slice(0, 8)
+		.map((g) => g.padStart(4, '0'));
+
+	// IPv4-mapped IPv6 (::ffff:0:0/96, whether dotted or hex): key on the IPv4 address.
+	if (
+		groups.length === 8 &&
+		groups[0] === '0000' &&
+		groups[1] === '0000' &&
+		groups[2] === '0000' &&
+		groups[3] === '0000' &&
+		groups[4] === '0000' &&
+		groups[5] === 'ffff'
+	) {
+		const hi = parseInt(groups[6], 16);
+		const lo = parseInt(groups[7], 16);
+		if (!Number.isNaN(hi) && !Number.isNaN(lo)) {
+			return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+		}
+	}
+
+	return groups.slice(0, 4).join(':') + '::/64';
 }
 
 /** Today's salt, created on first use. A rare race between isolates can mint two; that only loosens a limit briefly. */

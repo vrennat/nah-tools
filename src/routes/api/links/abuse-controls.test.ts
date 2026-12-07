@@ -4,14 +4,18 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { NOUL_QUESTIONS } from '$server/link-gate/questions';
+import { hashPassphrase } from '$server/auth';
 import * as links from './+server';
 import * as bulk from './bulk/+server';
 import * as dynamic from '../dynamic/+server';
 
 type Handler = (event: unknown) => Promise<Response>;
 
+let passHash: string;
+
 // No real network: every destination the gate fetches is a plain page.
-beforeEach(() => {
+beforeEach(async () => {
+	passHash = await hashPassphrase(PASS);
 	vi.stubGlobal(
 		'fetch',
 		vi.fn(async () => new Response(`<title>Page</title><p>${'Text. '.repeat(80)}</p>`, { headers: { 'content-type': 'text/html' } }))
@@ -30,6 +34,7 @@ function fakePlatform(opts: { limiterAllows: boolean }) {
 	const stmt = (sql: string) => {
 		let params: unknown[] = [];
 		const s = {
+			_params: () => params,
 			bind: (...p: unknown[]) => {
 				params = p;
 				return s;
@@ -37,6 +42,21 @@ function fakePlatform(opts: { limiterAllows: boolean }) {
 			first: async () => {
 				// The daily model-call counter: always room for one more call.
 				if (/link_gate_(network_)?budget/.test(sql)) return /^\s*SELECT/i.test(sql) ? { calls: 0 } : { calls: 1 };
+				if (/passphrase_salts/.test(sql)) return { salt: '00'.repeat(32) };
+				if (/passphrase_leases/.test(sql)) {
+					const now = Date.now();
+					return { lease_id: 'test-lease', expires_at: now + 60_000, db_now: now };
+				}
+				if (/passphrase_attempts/.test(sql)) return { failures: 0, reset_at: Date.now() + 900_000 };
+				if (/FROM redirects\s+WHERE short_code/i.test(sql) && params[0] === 'abc12345') {
+					return {
+						short_code: 'abc12345',
+						destination_url: GOOD,
+						passphrase_hash: passHash,
+						is_active: 1,
+						disabled_reason: null
+					};
+				}
 				if (/^\s*INSERT/i.test(sql)) {
 					inserts.push(params);
 					return { short_code: params[0], destination_url: params[1] };
@@ -45,7 +65,9 @@ function fakePlatform(opts: { limiterAllows: boolean }) {
 			},
 			all: async () => ({ results: [] }),
 			run: async () => {
-				if (/^\s*INSERT/i.test(sql) && !/link_gate_(network_)?budget/.test(sql)) inserts.push(params);
+				if (/^\s*INSERT/i.test(sql) && !/link_gate_(network_)?budget|passphrase_(attempts|leases|salts)/.test(sql)) {
+					inserts.push(params);
+				}
 				return { success: true, meta: { changes: 1 } };
 			}
 		};
@@ -53,7 +75,17 @@ function fakePlatform(opts: { limiterAllows: boolean }) {
 	};
 	const platform = {
 		env: {
-			DB: { prepare: stmt },
+			DB: {
+				prepare: stmt,
+				batch: async (stmts: { _params?: () => unknown[] }[]) =>
+					stmts.map((st, idx) => ({
+						success: true,
+						results:
+							idx >= stmts.length - 2
+								? [{ lease_id: st._params?.()[0] ?? 'test-lease', db_now: Date.now() }]
+								: []
+					}))
+			},
 			KV: {
 				get: async (k: string) => store.get(k) ?? null,
 				put: async (k: string, v: string) => void store.set(k, v),
