@@ -84,6 +84,17 @@ export const allTools: ToolEntry[] = [
 	...convertPairsToEntries()
 ];
 
+// Category pages also belong in the command palette. Derive them from the same
+// registry without duplicating homepage directory rows or sitemap entries.
+export const searchableTools: ToolEntry[] = [
+	...allTools,
+	...allFamilies.flatMap((family) =>
+		family.hub && !allTools.some((tool) => tool.path === family.hub)
+			? [{ path: family.hub, family: family.id, name: family.name, description: family.description }]
+			: []
+	)
+];
+
 /** Returns the ToolEntry for a given path, or undefined if not found. */
 export function getTool(path: string): ToolEntry | undefined {
 	return allTools.find((t) => t.path === path);

@@ -1,12 +1,16 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import BreadcrumbSchema from '$components/BreadcrumbSchema.svelte';
+	import { consumePendingFile, type PendingFile } from '$lib/file-transfer';
 
 	let PdfEditor: typeof import('./_components/PdfEditor.svelte').default | undefined = $state();
 
-	onMount(async () => {
-		const mod = await import('./_components/PdfEditor.svelte');
-		PdfEditor = mod.default;
+	let incoming = $state.raw<PendingFile>();
+
+	onMount(() => {
+		// Claim the transfer before waiting for the client-only editor bundle.
+		incoming = consumePendingFile('/pdf/edit');
+		void import('./_components/PdfEditor.svelte').then((mod) => { PdfEditor = mod.default; });
 	});
 
 	const canonical = 'https://nah.tools/pdf/edit';
@@ -53,7 +57,7 @@
 <BreadcrumbSchema items={breadcrumbItems} />
 
 {#if PdfEditor}
-	<PdfEditor />
+	<PdfEditor {incoming} />
 {:else}
 	<div class="flex min-h-[60vh] items-center justify-center">
 		<div class="flex items-center gap-3">

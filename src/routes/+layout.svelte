@@ -7,6 +7,7 @@
 	import { page } from '$app/state';
 
 	let { children } = $props();
+	let palette: CommandPalette;
 </script>
 
 <svelte:head>
@@ -30,7 +31,7 @@
 </a>
 
 <div class="flex min-h-screen flex-col">
-	<Header />
+	<Header onSearch={() => palette.open()} />
 	<main id="main-content" class="mx-auto w-full max-w-6xl flex-1 px-4 pb-8 sm:px-6 lg:px-8">
 		{@render children()}
 		{#key page.url.pathname}
@@ -41,4 +42,4 @@
 </div>
 
 <!-- Site-wide command palette, activated by Cmd+K / Ctrl+K -->
-<CommandPalette />
+<CommandPalette bind:this={palette} />

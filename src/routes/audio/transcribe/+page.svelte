@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
+	import { consumePendingFile } from '$lib/file-transfer';
 	import { onDestroy } from 'svelte';
 	import { browser } from '$app/environment';
 	import ToolShell from '$components/ToolShell.svelte';
@@ -225,6 +227,11 @@
 				'There is no hard limit imposed by this tool. In practice, longer files require more RAM to hold the decoded PCM in memory and more processing time. Files up to about 2 hours are generally manageable on modern devices. For very long recordings, consider extracting the audio track first (use the Extract Audio tool) to reduce the file size before transcribing.'
 		}
 	];
+
+	onMount(() => {
+		const pending = consumePendingFile('/audio/transcribe');
+		if (pending) onFileSelect(pending.file);
+	});
 </script>
 
 <ToolShell

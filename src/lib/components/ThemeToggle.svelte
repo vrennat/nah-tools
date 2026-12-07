@@ -5,16 +5,16 @@
 
 	onMount(() => {
 		dark = document.documentElement.classList.contains('dark');
-		if (!dark && window.matchMedia('(prefers-color-scheme: dark)').matches && !localStorage.getItem('theme')) {
-			dark = true;
-			document.documentElement.classList.add('dark');
-		}
 	});
 
 	function toggle() {
 		dark = !dark;
 		document.documentElement.classList.toggle('dark', dark);
-		localStorage.setItem('theme', dark ? 'dark' : 'light');
+		try {
+			localStorage.setItem('theme', dark ? 'dark' : 'light');
+		} catch {
+			// The theme still applies for this page.
+		}
 	}
 </script>
 

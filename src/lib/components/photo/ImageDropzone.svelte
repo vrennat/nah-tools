@@ -1,4 +1,7 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
+	import { page } from '$app/state';
+	import { consumePendingFile } from '$lib/file-transfer';
 	import { isHeic, convertHeicToJpeg } from '$lib/heic';
 
 	let {
@@ -12,6 +15,11 @@
 	let dragging = $state(false);
 	let converting = $state(false);
 	let fileInput: HTMLInputElement;
+
+	onMount(() => {
+		const pending = consumePendingFile(page.url.pathname);
+		if (pending) void processFile(pending.file);
+	});
 
 	function isImageFile(file: File): boolean {
 		return file.type.startsWith('image/') || isHeic(file);

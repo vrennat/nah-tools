@@ -1,5 +1,8 @@
+import { existsSync } from 'node:fs';
+import { fileKindLabels, type FileKind } from '$lib/universal-drop/detect';
+import { matchingTools } from '$lib/universal-drop/tools';
 import { describe, it, expect } from 'vitest';
-import { allTools, allFamilies, getTool, getFamily, getFamilyTools, getRelated } from './index';
+import { allTools, allFamilies, searchableTools, getTool, getFamily, getFamilyTools, getRelated } from './index';
 import { devTools } from '$dev/tools';
 import { textTools } from '$text/tools';
 import { allPairs } from '$convert/pairs';
@@ -109,5 +112,31 @@ describe('registry', () => {
 		it('returns empty array for unknown path', () => {
 			expect(getRelated('/does/not/exist')).toEqual([]);
 		});
+	});
+});
+
+
+describe('palette and Universal Drop route coverage', () => {
+	it('indexes every registered tool and family hub exactly once', () => {
+		const expected = new Set([...allTools.map(({ path }) => path), ...allFamilies.flatMap(({ hub }) => hub ?? [])]);
+		const paths = searchableTools.map(({ path }) => path);
+		expect(new Set(paths)).toEqual(expected);
+		expect(paths.length).toBe(expected.size);
+		for (const path of paths) {
+			const route = path.startsWith('/convert/') ? '/convert/[pair]' : path;
+			expect(existsSync(new URL(`../../routes${route}/+page.svelte`, import.meta.url)), path).toBe(true);
+		}
+	});
+
+	it.each(Object.keys(fileKindLabels) as FileKind[])('suggests existing local tools for %s', (kind) => {
+		const tools = matchingTools(kind);
+		expect(tools.length).toBeGreaterThan(0);
+		for (const tool of tools) expect(searchableTools.some(({ path }) => path === tool.path)).toBe(true);
+	});
+
+	it('uses text tools for CSV input and does not send it to a PDF input', () => {
+		const tools = matchingTools('csv');
+		expect(tools).toContainEqual(expect.objectContaining({ path: '/text/find-replace', handoff: true }));
+		expect(tools.map(({ path }) => path)).not.toContain('/pdf/pdf-to-csv');
 	});
 });

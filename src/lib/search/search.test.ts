@@ -93,3 +93,27 @@ describe('popularTools', () => {
 		expect(popularTools().map((t) => t.path)).toContain('/pdf/merge');
 	});
 });
+
+describe('command palette fuzzy matching', () => {
+	it('ranks a route address first', () => {
+		expect(searchTools('/pdf/compress', 1)[0]?.path).toBe('/pdf/compress');
+	});
+
+	it('finds a typo and a word in a different order', () => {
+		expect(searchTools('pdf comperss', 3).map(({ path }) => path)).toContain('/pdf/compress');
+	});
+
+	it('finds an abbreviated tool name', () => {
+		expect(searchTools('wrd cnt', 5).map(({ path }) => path)).toContain('/text/word-count');
+	});
+
+	it('includes a family hub and its tools in the same results', () => {
+		const paths = searchTools('media', 50).map(({ path }) => path);
+		expect(paths).toContain('/media');
+		expect(paths).toContain('/media/trim-video');
+	});
+
+	it('returns no tools on an unrelated query', () => {
+		expect(searchTools('zzqxcvvbnmm')).toEqual([]);
+	});
+});
