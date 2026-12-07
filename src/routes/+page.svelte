@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { allFamilies, getFamilyTools } from '$lib/registry/index';
 	import ToolSearch from '$components/ToolSearch.svelte';
+	import UniversalDrop from '$components/UniversalDrop.svelte';
 
 	// Plain links remain in prerendered HTML, including the complete directory.
 	const sections = allFamilies.map((family) => ({ family, tools: getFamilyTools(family.id) }));
@@ -44,6 +45,8 @@
 		<p class="mt-5 max-w-2xl text-base leading-relaxed text-text-muted sm:text-lg">Merge PDFs, shrink a file, convert an image, or make a QR code. Genuinely free browser tools, with no trial or payment to download your result.</p>
 		<a href="#all-tools" class="mt-4 inline-block text-sm font-medium text-accent hover:underline">Browse all {totalTools} tools &darr;</a>
 	</section>
+
+	<UniversalDrop />
 
 	<section class="relative z-10" aria-label="Tool search">
 		<ToolSearch />

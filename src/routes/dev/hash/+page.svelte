@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
+	import { consumePendingFile } from '$lib/file-transfer';
 	import DevToolShell from '$components/dev/DevToolShell.svelte';
 	import CopyButton from '$components/dev/CopyButton.svelte';
 	import { md5 } from '$dev/md5';
@@ -53,6 +55,8 @@
 	let fileSize = $state(0);
 	let fileHashes = $state<Record<Algo, string> | null>(null);
 	let fileLoading = $state(false);
+	let fileError = $state('');
+	let fileRequest = 0;
 	let compareValue = $state('');
 
 	const compareResult = $derived.by(() => {
@@ -62,19 +66,28 @@
 		return match;
 	});
 
-	async function handleFile(e: Event) {
+	function handleFile(e: Event) {
 		const input = e.currentTarget as HTMLInputElement;
 		const file = input.files?.[0];
-		if (!file) return;
+		if (file) void hashFile(file);
+		input.value = '';
+	}
+
+	async function hashFile(file: File) {
+		const request = ++fileRequest;
 		fileName = file.name;
 		fileSize = file.size;
 		fileLoading = true;
+		fileError = '';
 		fileHashes = null;
 		try {
 			const buf = await file.arrayBuffer();
-			fileHashes = await computeAll(new Uint8Array(buf));
+			const hashes = await computeAll(new Uint8Array(buf));
+			if (request === fileRequest) fileHashes = hashes;
+		} catch {
+			if (request === fileRequest) fileError = 'Could not hash this file.';
 		} finally {
-			fileLoading = false;
+			if (request === fileRequest) fileLoading = false;
 		}
 	}
 
@@ -101,6 +114,11 @@
 				'Paste the expected hash from a download page into the "Compare to" field and drop your file. The tool tells you whether the hashes match, so you can confirm the file has not been corrupted or tampered with.'
 		}
 	];
+
+	onMount(() => {
+		const pending = consumePendingFile('/dev/hash');
+		if (pending) void hashFile(pending.file);
+	});
 </script>
 
 <DevToolShell
@@ -176,6 +194,10 @@
 
 			{#if fileLoading}
 				<p class="text-sm text-text-muted">Computing hashes…</p>
+			{/if}
+
+			{#if fileError}
+				<p role="alert" class="text-sm text-error">{fileError}</p>
 			{/if}
 
 			{#if fileHashes}

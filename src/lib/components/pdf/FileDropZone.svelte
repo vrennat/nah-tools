@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { consumePendingFile } from '$lib/file-transfer';
+	import { page } from '$app/state';
+	import { consumePendingFile, type PendingFile } from '$lib/file-transfer';
 
 	let {
 		accept = '.pdf',
@@ -8,12 +9,14 @@
 		files = $bindable<File[]>([]),
 		maxSizeMB = 100,
 		label = 'Drop files here or click to browse',
-		/**
-		 * When true, check for a pending file on mount and inject it as if the user
-		 * dropped it. Only set this on PDF tool pages — FileDropZone is also used by
-		 * PPTX and image-convert flows where chaining is not wired up.
-		 */
-		acceptPendingFile = false
+		incoming
+	}: {
+		accept?: string;
+		multiple?: boolean;
+		files?: File[];
+		maxSizeMB?: number;
+		label?: string;
+		incoming?: PendingFile;
 	} = $props();
 
 	let dragging = $state(false);
@@ -23,27 +26,12 @@
 	let chainedFrom = $state<string | null>(null);
 
 	onMount(() => {
-		if (!acceptPendingFile) return;
-		const pending = consumePendingFile();
+		const pending = incoming ?? consumePendingFile(page.url.pathname);
 		if (!pending) return;
 
-		// Synthesise a File and run it through the same validation path as a normal drop.
-		// Cast via Uint8Array so the File constructor receives an unambiguous ArrayBuffer.
-		const syntheticFile = new File([new Uint8Array(pending.bytes)], pending.name, { type: 'application/pdf' });
-		const list = makeFileList([syntheticFile]);
-		validateAndAdd(list);
-
-		if (pending.sourceLabel) {
-			chainedFrom = pending.sourceLabel;
-		}
+		validateAndAdd([pending.file]);
+		if (files.includes(pending.file)) chainedFrom = pending.sourceLabel ?? null;
 	});
-
-	/** Build a minimal FileList-compatible object from an array of Files. */
-	function makeFileList(arr: File[]): FileList {
-		const dt = new DataTransfer();
-		for (const f of arr) dt.items.add(f);
-		return dt.files;
-	}
 
 	function formatSize(bytes: number): string {
 		if (bytes < 1024) return `${bytes} B`;
@@ -51,7 +39,7 @@
 		return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 	}
 
-	function validateAndAdd(newFiles: FileList | null) {
+	function validateAndAdd(newFiles: Iterable<File> | null) {
 		if (!newFiles) return;
 		error = '';
 

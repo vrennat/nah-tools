@@ -1,249 +1,218 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
-	import { goto } from '$app/navigation';
-	import { searchTools } from '$lib/search/index';
-	import { allFamilies } from '$lib/registry/index';
-	import { debounce } from '$utils/debounce';
+	import { onMount, tick } from 'svelte';
+	import { afterNavigate } from '$app/navigation';
+	import { page } from '$app/state';
+	import { popularTools, searchTools } from '$lib/search/index';
+	import { historyKeys, readToolHistory, saveToolHistory, withRecentTool, type ToolHistory } from '$lib/search/history';
+	import { getFamily, searchableTools } from '$lib/registry/index';
 	import type { ToolEntry } from '$lib/registry/types';
 
-	const RESULT_LIMIT = 10;
+	const byPath = new Map(searchableTools.map((tool) => [tool.path, tool]));
+	const popular = popularTools().slice(0, 6);
 
-	let isOpen = $state(false);
+	let dialog: HTMLDialogElement;
+	let input: HTMLInputElement;
 	let query = $state('');
-	let results: ToolEntry[] = $state([]);
-	let activeIndex = $state(-1);
-	let inputEl: HTMLInputElement | undefined = $state(undefined);
-	let dialogEl: HTMLDivElement | undefined = $state(undefined);
-	let returnFocus: HTMLElement | null = null;
+	let history = $state.raw<ToolHistory>({ recent: [], favorites: [] });
+	let ready = false;
 
-	function familyLabel(entry: ToolEntry): string {
-		return allFamilies.find((f) => f.id === entry.family)?.name ?? entry.family;
-	}
+	const results = $derived(searchTools(query, searchableTools.length));
+	const savedTools = $derived(history.favorites.flatMap((path) => byPath.get(path) ?? []));
+	const recentTools = $derived(history.recent.flatMap((path) => byPath.get(path) ?? []));
+	const shownPopular = $derived(popular.filter(({ path }) =>
+		!history.favorites.includes(path) && !history.recent.includes(path)
+	));
 
-	// Cast to satisfy the generic constraint — the function only receives strings.
-	const runSearch = debounce(((q: string) => {
-		results = searchTools(q, RESULT_LIMIT);
-		activeIndex = -1;
-	}) as (...args: unknown[]) => unknown, 100);
-
-	function open() {
-		returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-		isOpen = true;
-		// Focus input on next frame after the DOM has rendered
-		requestAnimationFrame(() => inputEl?.focus());
-	}
-
-	function close(restoreFocus = true) {
-		runSearch.cancel();
-		isOpen = false;
-		query = '';
-		results = [];
-		activeIndex = -1;
-		if (restoreFocus && returnFocus?.isConnected) returnFocus.focus();
-	}
-
-	function navigate(path: string) {
-		close(false);
-		goto(path);
-	}
-
-	function handleDialogKey(e: KeyboardEvent) {
-		if (e.key === 'Escape') {
-			e.preventDefault();
-			close();
-		} else if (e.key === 'Tab' && dialogEl) {
-			const items = [...dialogEl.querySelectorAll<HTMLElement>('input, button, a[href]')];
-			const first = items[0];
-			const last = items[items.length - 1];
-			if (e.shiftKey && document.activeElement === first) {
-				e.preventDefault();
-				last?.focus();
-			} else if (!e.shiftKey && document.activeElement === last) {
-				e.preventDefault();
-				first?.focus();
-			}
-		}
-	}
-
-	function handleInput() {
-		runSearch(query);
-	}
-
-	function handleKeydown(e: KeyboardEvent) {
-		switch (e.key) {
-			case 'ArrowDown':
-				e.preventDefault();
-				activeIndex = Math.min(activeIndex + 1, results.length - 1);
-				break;
-			case 'ArrowUp':
-				e.preventDefault();
-				activeIndex = Math.max(activeIndex - 1, -1);
-				break;
-			case 'Enter':
-				e.preventDefault();
-				if (activeIndex >= 0 && results[activeIndex]) {
-					navigate(results[activeIndex].path);
-				}
-				break;
-			case 'Escape':
-				e.preventDefault();
-				close();
-				break;
-		}
-	}
-
-	// Guard all document/window listeners for SSR — only run in the browser.
 	onMount(() => {
-		function handleGlobalKeydown(e: KeyboardEvent) {
-			// Cmd+K / Ctrl+K opens the palette regardless of context.
-			// Cmd+K does not insert text in any browser, so intercepting globally is safe.
-			if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
-				e.preventDefault();
-				if (isOpen) {
-					close();
-				} else {
-					open();
-				}
+		history = readToolHistory();
+		ready = true;
+		remember(page.url.pathname);
+	});
+
+	afterNavigate(({ to }) => {
+		if (ready && to) remember(to.url.pathname);
+		if (dialog?.open) close();
+	});
+
+	function remember(path: string) {
+		const updated = withRecentTool(history, path);
+		if (updated === history) return;
+		history = updated;
+		saveToolHistory('recent', history.recent);
+	}
+
+	function toggleFavorite(path: string) {
+		const removing = history.favorites.includes(path);
+		const favorites = removing
+			? history.favorites.filter((favorite) => favorite !== path)
+			: [...history.favorites, path];
+		const active = document.activeElement;
+		history = { ...history, favorites };
+		saveToolHistory('favorites', history.favorites);
+		void tick().then(() => {
+			if (dialog.open && !active?.isConnected) input.focus();
+		});
+	}
+
+	export function open() {
+		if (dialog.open) return;
+		dialog.showModal();
+		input.focus();
+	}
+
+	function close() {
+		dialog.close();
+		query = '';
+	}
+
+	function handleShortcut(event: KeyboardEvent) {
+		if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey ||
+			event.key.toLowerCase() !== 'k' || event.repeat || event.isComposing) return;
+		event.preventDefault();
+		if (dialog.open) close();
+		else open();
+	}
+
+	function handleDialogKey(event: KeyboardEvent) {
+		if (event.isComposing) return;
+		if (event.key === 'Escape') {
+			event.preventDefault();
+			close();
+			return;
+		}
+
+		const active = document.activeElement;
+		if (event.key === 'Tab') {
+			const controls = dialog.querySelectorAll<HTMLElement>('input, button, a[href]');
+			const edge = event.shiftKey ? controls[0] : controls[controls.length - 1];
+			if (active === edge) {
+				event.preventDefault();
+				const next = event.shiftKey ? controls[controls.length - 1] : controls[0];
+				next?.focus();
 			}
+			return;
 		}
 
-		document.addEventListener('keydown', handleGlobalKeydown);
-		return () => {
-			document.removeEventListener('keydown', handleGlobalKeydown);
-			runSearch.cancel();
-		};
-	});
+		if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' &&
+			!(event.key === 'Enter' && active === input)) return;
 
-	// Prevent body scroll while the palette is open
-	$effect(() => {
-		if (typeof document === 'undefined') return;
-		if (isOpen) {
-			document.body.style.overflow = 'hidden';
-		} else {
-			document.body.style.overflow = '';
+		const links = [...dialog.querySelectorAll<HTMLAnchorElement>('a[data-tool-result]')];
+		if (!links.length) return;
+		const index = links.findIndex((link) => link === active);
+		if (index < 0 && active !== input) return;
+		event.preventDefault();
+
+		if (event.key === 'Enter') {
+			links[0].click();
+			return;
 		}
-		return () => {
-			document.body.style.overflow = '';
-		};
-	});
+		const next = event.key === 'ArrowDown'
+			? links[index + 1]
+			: links[index === -1 ? links.length - 1 : index - 1];
+		(next ?? input).focus();
+	}
 </script>
 
-<!-- Backdrop + modal — only rendered when open -->
-{#if isOpen}
-	<!-- svelte-ignore a11y_click_events_have_key_events -->
-	<!-- svelte-ignore a11y_no_static_element_interactions -->
-	<div
-		class="fixed inset-0 z-[100] flex items-start justify-center pt-[15vh] px-4"
-		onclick={(e) => { if (!dialogEl?.contains(e.target as Node)) close(); }}
-	>
-		<!-- Backdrop -->
-		<div class="absolute inset-0 bg-black/50 backdrop-blur-sm" aria-hidden="true"></div>
+<svelte:window
+	onkeydown={handleShortcut}
+	onstorage={(event) => {
+		if (event.key === null || event.key === historyKeys.recent || event.key === historyKeys.favorites) {
+			history = readToolHistory();
+		}
+	}}
+/>
 
-		<!-- Palette panel -->
-		<div
-			bind:this={dialogEl}
-			role="dialog"
-			aria-modal="true"
-			aria-label="Command palette"
-			onkeydown={handleDialogKey}
-			tabindex="-1"
-			class="relative z-10 w-full max-w-xl rounded-2xl border border-border bg-surface shadow-xl overflow-hidden"
-		>
-			<!-- Search input -->
-			<div class="flex items-center gap-3 border-b border-border px-4 py-3">
-				<svg
-					class="h-5 w-5 shrink-0 text-text-muted"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="1.5"
-					viewBox="0 0 24 24"
-					aria-hidden="true"
-				>
-					<path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
-				</svg>
+<dialog
+	bind:this={dialog}
+	aria-labelledby="command-palette-title"
+	onkeydown={handleDialogKey}
+	onpointerdown={(event) => { if (event.target === dialog) close(); }}
+	oncancel={(event) => { event.preventDefault(); close(); }}
+	class="command-palette mx-auto mt-[min(10dvh,5rem)] max-h-[85dvh] w-[calc(100%-2rem)] max-w-xl overflow-hidden rounded-2xl border border-border bg-surface p-0 text-text shadow-xl backdrop:bg-black/50 backdrop:backdrop-blur-sm"
+>
+	<div class="flex max-h-[85dvh] flex-col">
+		<h2 id="command-palette-title" class="sr-only">Command palette</h2>
+		<div class="flex items-center gap-2 border-b border-border px-4 py-3">
+			<svg class="h-5 w-5 shrink-0 text-text-muted" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24" aria-hidden="true">
+				<path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+			</svg>
+			<input
+				bind:this={input}
+				bind:value={query}
+				type="search"
+				aria-label="Search tools"
+				placeholder="Search tools…"
+				autocomplete="off"
+				spellcheck={false}
+				class="min-w-0 flex-1 rounded bg-transparent px-1 py-1 text-base placeholder:text-text-muted"
+			/>
+			<button
+				type="button"
+				onclick={close}
+				class="shrink-0 rounded border border-border px-2 py-1 text-sm text-text-muted hover:text-text"
+			>Close</button>
+		</div>
 
-				<input
-					bind:this={inputEl}
-					bind:value={query}
-					oninput={handleInput}
-					onkeydown={handleKeydown}
-					type="search"
-					placeholder="Search tools..."
-					class="flex-1 bg-transparent text-base text-text placeholder:text-text-muted focus:outline-none"
-					autocomplete="off"
-					spellcheck={false}
-					role="combobox"
-					aria-label="Search tools"
-					aria-expanded={results.length > 0}
-					aria-controls="cp-listbox"
-					aria-autocomplete="list"
-					aria-activedescendant={activeIndex >= 0 ? `cp-result-${activeIndex}` : undefined}
-				/>
-
-				<button
-					type="button"
-					onclick={() => close()}
-					class="shrink-0 rounded border border-border px-2 py-1 text-xs text-text-muted hover:text-text"
-					aria-label="Close search"
-				>
-					Close
-				</button>
-			</div>
-
-			<!-- Results list -->
-			{#if results.length > 0}
-				<ul
-					id="cp-listbox"
-					role="listbox"
-					aria-label="Search results"
-					class="max-h-[min(60vh,400px)] overflow-y-auto py-2"
-				>
-					{#each results as result, i}
-						<li role="none">
+		{#snippet toolList(tools: ToolEntry[], label: string)}
+			<section aria-label={label} class="py-2">
+				{#if label !== 'Search results'}
+					<h3 class="px-4 pt-1 pb-2 font-mono text-xs text-text-muted">{label}</h3>
+				{/if}
+				<ul>
+					{#each tools as tool (tool.path)}
+						{@const favorite = history.favorites.includes(tool.path)}
+						<li class="flex items-center gap-1 pr-2 hover:bg-surface-alt focus-within:bg-surface-alt">
 							<a
-								id="cp-result-{i}"
-								href={result.path}
-								role="option"
-								aria-selected={i === activeIndex}
-								class="flex items-start gap-3 px-4 py-2.5 transition-colors duration-100 hover:bg-surface-alt {i === activeIndex ? 'bg-surface-alt' : ''}"
-								onclick={(e) => { e.preventDefault(); navigate(result.path); }}
-								onmouseenter={() => { activeIndex = i; }}
+								data-tool-result
+								href={tool.path}
+								onclick={(event) => {
+									if (!(event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)) close();
+								}}
+								class="min-w-0 flex-1 rounded px-4 py-2 focus-visible:outline-offset-[-2px]"
 							>
-								<div class="min-w-0 flex-1">
-									<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-										<span class="text-sm font-medium text-text">{result.name}</span>
-										<span class="shrink-0 rounded-full bg-surface-alt px-2 py-0.5 text-[11px] text-text-muted border border-border">
-											{familyLabel(result)}
-										</span>
-									</div>
-									<p class="mt-0.5 text-xs text-text-muted">{result.description}</p>
-								</div>
+								<span class="text-sm font-medium">{tool.name}</span>
+								{#if query.trim()}
+									<span class="ms-2 text-xs text-text-muted">{getFamily(tool.family)?.name}</span>
+									<span class="block text-xs leading-relaxed text-text-muted">{tool.description}</span>
+								{/if}
 							</a>
+							<button
+								type="button"
+								aria-label={`Favorite ${tool.name}`}
+								aria-pressed={favorite}
+								title={favorite ? 'Remove from favorites' : 'Add to favorites'}
+								class="h-10 w-10 shrink-0 rounded-lg border border-transparent text-lg hover:border-border hover:text-accent {favorite ? 'text-accent' : 'text-text-muted'}"
+								onclick={() => toggleFavorite(tool.path)}
+							><span aria-hidden="true">{favorite ? '★' : '☆'}</span></button>
 						</li>
 					{/each}
 				</ul>
-			{:else if query.trim().length > 0}
-				<div role="status" class="px-4 py-6 text-center text-sm text-text-muted">
-					No tools found for "{query}".
-				</div>
-			{:else}
-				<div class="px-4 py-6 text-center text-sm text-text-muted">
-					Type to search 100+ free tools.
-				</div>
-			{/if}
+			</section>
+		{/snippet}
 
-			<!-- Footer hint -->
-			<div class="flex items-center gap-4 border-t border-border px-4 py-2 text-[11px] text-text-muted">
-				<span class="flex items-center gap-1">
-					<kbd class="rounded border border-border px-1 py-0.5 font-mono">↑↓</kbd> navigate
-				</span>
-				<span class="flex items-center gap-1">
-					<kbd class="rounded border border-border px-1 py-0.5 font-mono">↵</kbd> open
-				</span>
-				<span class="flex items-center gap-1">
-					<kbd class="rounded border border-border px-1 py-0.5 font-mono">esc</kbd> close
-				</span>
-			</div>
+		<div class="min-h-0 overflow-y-auto overscroll-contain">
+			{#if query.trim()}
+				<p class={results.length ? 'sr-only' : 'px-4 py-6 text-center text-sm text-text-muted'} role="status">
+					{results.length ? `${results.length} tools found.` : 'No matching tools.'}
+				</p>
+				{#if results.length}{@render toolList(results, 'Search results')}{/if}
+			{:else}
+				{#if savedTools.length}{@render toolList(savedTools, 'Favorites')}{/if}
+				{#if recentTools.length}{@render toolList(recentTools, 'Recent')}{/if}
+				{#if shownPopular.length}{@render toolList(shownPopular, 'Popular tools')}{/if}
+			{/if}
 		</div>
+
+		<p class="hidden shrink-0 border-t border-border px-4 py-2 text-xs text-text-muted sm:block">
+			<kbd>↑</kbd> <kbd>↓</kbd> navigate <span class="mx-2">&middot;</span>
+			<kbd>Enter</kbd> open <span class="mx-2">&middot;</span>
+			<kbd>Esc</kbd> close
+		</p>
 	</div>
-{/if}
+</dialog>
+
+<style>
+	:global(body:has(.command-palette[open])) {
+		overflow: hidden;
+	}
+</style>

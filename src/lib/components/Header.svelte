@@ -3,6 +3,8 @@
 	import ThemeToggle from '$components/ThemeToggle.svelte';
 	import { allFamilies, getFamilyTools } from '$lib/registry/index';
 
+	let { onSearch }: { onSearch: () => void } = $props();
+
 	let pathname = $derived(page.url.pathname as string);
 	let toolsOpen = $state(false);
 	let mobileOpen = $state(false);
@@ -187,19 +189,21 @@
 					</svg>
 				</a>
 
-				<!-- Command palette trigger — visible on desktop only -->
-				<button
-					onclick={(e: MouseEvent) => { e.stopPropagation(); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true })); }}
-					class="hidden items-center gap-1.5 rounded-md border border-border px-2.5 py-1 text-[13px] text-text-muted transition-colors hover:border-accent/50 hover:text-accent sm:flex"
-					aria-label="Open command palette (Cmd K)"
-				>
-					<svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
-						<path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
-					</svg>
-					<span class="hidden lg:inline">Search</span>
-					<kbd class="font-mono text-[11px]">⌘K</kbd>
-				</button>
 			</nav>
+
+			<button
+				type="button"
+				onclick={onSearch}
+				class="inline-flex h-9 items-center gap-1.5 rounded-md border border-border px-2.5 text-sm text-text-muted transition-colors hover:border-accent/50 hover:text-accent"
+				aria-label="Open command palette"
+				aria-keyshortcuts="Meta+K Control+K"
+			>
+				<svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+					<path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+				</svg>
+				<span class="hidden lg:inline">Search</span>
+				<kbd aria-hidden="true" class="hidden font-mono text-[11px] sm:inline">⌘K</kbd>
+			</button>
 
 			<ThemeToggle />
 
@@ -224,25 +228,6 @@
 	<!-- Mobile menu -->
 	{#if mobileOpen}
 		<nav class="mt-4 flex flex-col gap-1 border-t border-border pt-4 sm:hidden">
-			<!-- Mobile has no visible Cmd+K trigger (desktop-only chrome), so this is
-				 the only fast path to another tool from a tool page on mobile. Reuses
-				 the same synthetic-keydown trick as the desktop trigger to open the
-				 existing CommandPalette rather than building a second search UI. -->
-			<button
-				type="button"
-				onclick={(e: MouseEvent) => {
-					e.stopPropagation();
-					mobileOpen = false;
-					document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true }));
-				}}
-				class="flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium text-text transition-colors hover:bg-surface-alt"
-			>
-				<svg class="h-4 w-4 text-text-muted" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
-					<path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
-				</svg>
-				Search tools
-			</button>
-			<hr class="my-2 border-border" />
 			<p class="px-3 pt-1 pb-1 font-mono text-[11px] tracking-widest text-text-muted uppercase">Categories</p>
 			{#each categories as item}
 				<a href={item.href} class="rounded-lg px-3 py-2.5 transition-colors hover:bg-surface-alt">

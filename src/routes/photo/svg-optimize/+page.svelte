@@ -1,4 +1,7 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
+	import { consumePendingFile } from '$lib/file-transfer';
+	import { readTextFile } from '$lib/universal-drop/detect';
 	import { optimizeSvg, DEFAULT_OPTIONS, type SvgOptimizeResult, type SvgOptimizeOptions } from '$photo/svg-optimize';
 	import { downloadBlob } from '$qr/exporter';
 	import CopyButton from '$components/dev/CopyButton.svelte';
@@ -41,7 +44,11 @@
 			return;
 		}
 		filename = file.name.replace(/\.svg$/i, '') + '.min.svg';
-		input = await file.text();
+		try {
+			input = await readTextFile(file);
+		} catch {
+			error = 'Could not read this file.';
+		}
 	}
 
 	function handleInputChange(e: Event) {
@@ -89,6 +96,11 @@
 				'No. Optimization runs synchronously in JavaScript on the DOM parser, so it is bounded by your browser\'s tab memory rather than any server limit. Very large SVGs (multi-MB complex illustrations) may take a moment but will complete without an upload.'
 		}
 	];
+
+	onMount(() => {
+		const pending = consumePendingFile('/photo/svg-optimize');
+		if (pending) void loadFile(pending.file);
+	});
 </script>
 
 <ToolShell

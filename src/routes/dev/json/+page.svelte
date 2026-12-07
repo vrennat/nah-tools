@@ -1,9 +1,13 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
+	import { consumePendingFile } from '$lib/file-transfer';
+	import { readTextFile } from '$lib/universal-drop/detect';
 	import DevToolShell from '$components/dev/DevToolShell.svelte';
 	import CopyButton from '$components/dev/CopyButton.svelte';
 	import JsonNode from '$components/dev/JsonNode.svelte';
 
 	let input = $state('');
+	let fileError = $state('');
 	let indent = $state(2);
 	let view = $state<'formatted' | 'minified' | 'tree'>('formatted');
 
@@ -70,6 +74,15 @@
 				'It runs the standard JSON parser and reports the exact error message and position when the document is not valid JSON.'
 		}
 	];
+
+	onMount(() => {
+		const pending = consumePendingFile('/dev/json');
+		if (!pending) return;
+		void readTextFile(pending.file).then(
+			(text) => { input = text; },
+			() => { fileError = 'Could not read this file.'; }
+		);
+	});
 </script>
 
 <DevToolShell
@@ -79,6 +92,10 @@
 	description="Free JSON formatter, validator, and minifier with an interactive tree view. Beautify or minify JSON, catch syntax errors, and explore nested data. 100% client-side."
 	{faqs}
 >
+	{#if fileError}
+		<p role="alert" class="mb-4 text-sm text-error">{fileError}</p>
+	{/if}
+
 	<div class="grid gap-4 lg:grid-cols-2">
 		<!-- Input -->
 		<div class="space-y-3">

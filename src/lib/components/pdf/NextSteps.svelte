@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { setPendingFile } from '$lib/file-transfer';
+	import { openToolWithFile } from '$lib/file-transfer';
 	import { getTool } from '$lib/registry/index';
 
 	interface Props {
@@ -62,26 +62,15 @@
 
 	const currentToolName = $derived(getTool(path)?.name ?? path);
 
-	async function openInEditor() {
-		const bytes = resultBytes();
-		if (!bytes) return;
-		const name = resultName.endsWith('.pdf') ? resultName : `${resultName}.pdf`;
-		const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-		setPendingFile(arr, name, currentToolName);
-		await goto('/pdf/edit');
-	}
-
-	async function openInTool(targetPath: string, targetName: string) {
+	async function openInTool(targetPath: string) {
 		const bytes = resultBytes();
 		if (!bytes) {
-			// No bytes available (e.g. multi-file ZIP); fall back to plain navigation.
 			await goto(targetPath);
 			return;
 		}
 		const name = resultName.endsWith('.pdf') ? resultName : `${resultName}.pdf`;
-		const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-		setPendingFile(arr, name, currentToolName);
-		await goto(targetPath);
+		const file = new File([new Uint8Array(bytes)], name, { type: 'application/pdf' });
+		await openToolWithFile(targetPath, file, currentToolName);
 	}
 </script>
 
@@ -93,7 +82,7 @@
 			<button
 				type="button"
 				class="inline-flex items-center gap-1.5 rounded-full bg-accent px-4 py-1.5 text-sm font-medium text-white transition-colors hover:bg-accent-hover"
-				onclick={openInEditor}
+				onclick={() => openInTool('/pdf/edit')}
 			>
 				<svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
 					<path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
@@ -106,7 +95,7 @@
 			<button
 				type="button"
 				class="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-4 py-1.5 text-sm font-medium text-text transition-colors hover:border-accent/60 hover:text-accent"
-				onclick={() => openInTool(tool.path, tool.name)}
+				onclick={() => openInTool(tool.path)}
 			>
 				{#if tool.icon}
 					<svg class="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">

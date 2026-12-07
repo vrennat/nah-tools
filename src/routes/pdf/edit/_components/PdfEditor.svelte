@@ -1,25 +1,15 @@
 <script lang="ts">
 	import { createEditorState } from '$pdf/editor-state.svelte';
-	import { consumePendingFile } from '$lib/file-transfer';
 	import FileDropZone from '$components/pdf/FileDropZone.svelte';
+	import type { PendingFile } from '$lib/file-transfer';
 	import Toolbar from './Toolbar.svelte';
 	import ThumbnailSidebar from './ThumbnailSidebar.svelte';
 	import MainCanvas from './MainCanvas.svelte';
 	import PropertiesPanel from './PropertiesPanel.svelte';
-	import { onMount } from 'svelte';
+
+	let { incoming }: { incoming?: PendingFile } = $props();
 
 	const editor = createEditorState();
-
-	// Check for file passed from another route (e.g. /pdf/merge -> "Open in editor")
-	onMount(() => {
-		const pending = consumePendingFile();
-		if (pending) {
-			const file = new File([pending.bytes as BlobPart], pending.name, { type: 'application/pdf' });
-			editor.loadFile(file).then(() => {
-				requestAnimationFrame(fitZoomToWidth);
-			});
-		}
-	});
 
 	let mainCanvas: MainCanvas | undefined = $state();
 	let dropFiles = $state<File[]>([]);
@@ -230,7 +220,7 @@
 			</div>
 
 			<div class="w-full max-w-lg">
-				<FileDropZone accept=".pdf" bind:files={dropFiles} label="Drop a PDF here or click to browse" />
+				<FileDropZone accept=".pdf" {incoming} bind:files={dropFiles} label="Drop a PDF here or click to browse" />
 			</div>
 
 			{#if editor.error}

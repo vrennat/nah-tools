@@ -1,8 +1,12 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
+	import { consumePendingFile } from '$lib/file-transfer';
+	import { readTextFile } from '$lib/universal-drop/detect';
 	import TextToolShell from '$components/text/TextToolShell.svelte';
 	import { analyzeText, formatDuration } from '$text/word-count';
 
 	let input = $state('');
+	let fileError = $state('');
 	const stats = $derived(analyzeText(input));
 
 	const primary = $derived([
@@ -28,6 +32,15 @@
 			answer: 'Sentences are counted by terminal punctuation (period, question mark, exclamation point). Abbreviations like "Dr." or "e.g." can inflate the count slightly — treat it as an estimate.'
 		}
 	];
+
+	onMount(() => {
+		const pending = consumePendingFile('/text/word-count');
+		if (!pending) return;
+		void readTextFile(pending.file).then(
+			(text) => { input = text; },
+			() => { fileError = 'Could not read this file.'; }
+		);
+	});
 </script>
 
 <TextToolShell
@@ -37,6 +50,10 @@
 	description="Free online word and character counter. Get word count, character count, sentence and paragraph counts, plus reading and speaking time estimates. 100% client-side."
 	{faqs}
 >
+	{#if fileError}
+		<p role="alert" class="mb-4 text-sm text-error">{fileError}</p>
+	{/if}
+
 	<div class="space-y-5">
 		<div class="space-y-2">
 			<div class="flex items-center justify-between">

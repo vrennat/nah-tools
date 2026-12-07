@@ -1,9 +1,13 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
+	import { consumePendingFile } from '$lib/file-transfer';
+	import { readTextFile } from '$lib/universal-drop/detect';
 	import TextToolShell from '$components/text/TextToolShell.svelte';
 	import CopyButton from '$components/dev/CopyButton.svelte';
 	import { summarize, type SummaryResult } from '$text/summarize';
 
 	let input = $state('');
+	let fileError = $state('');
 	let ratio = $state(30); // percent of sentences to keep
 	let busy = $state(false);
 	let result = $state<SummaryResult | null>(null);
@@ -55,6 +59,15 @@
 				'The slider sets the share of sentences to keep. 20–30% works well for articles; raise it for dense technical text where most sentences carry weight, lower it for a quick gist.'
 		}
 	];
+
+	onMount(() => {
+		const pending = consumePendingFile('/text/summarize');
+		if (!pending) return;
+		void readTextFile(pending.file).then(
+			(text) => { input = text; },
+			() => { fileError = 'Could not read this file.'; }
+		);
+	});
 </script>
 
 <TextToolShell
@@ -64,6 +77,10 @@
 	description="Free in-browser text summarizer. Extract the most important sentences from any text with an adjustable summary length. No AI account, no uploads, 100% client-side."
 	{faqs}
 >
+	{#if fileError}
+		<p role="alert" class="mb-4 text-sm text-error">{fileError}</p>
+	{/if}
+
 	<div class="space-y-5">
 		<div class="space-y-2">
 			<div class="flex items-center justify-between">

@@ -1,9 +1,13 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
+	import { consumePendingFile } from '$lib/file-transfer';
+	import { readTextFile } from '$lib/universal-drop/detect';
 	import TextToolShell from '$components/text/TextToolShell.svelte';
 	import CopyButton from '$components/dev/CopyButton.svelte';
 	import { downloadBlob } from '$qr/exporter';
 
 	let input = $state('');
+	let fileError = $state('');
 	let find = $state('');
 	let replace = $state('');
 	let useRegex = $state(false);
@@ -58,6 +62,15 @@
 			answer: 'It wraps your search term in word boundaries so "cat" matches the word cat but not "category". It applies in plain-text mode; in regex mode, add \\b yourself.'
 		}
 	];
+
+	onMount(() => {
+		const pending = consumePendingFile('/text/find-replace');
+		if (!pending) return;
+		void readTextFile(pending.file).then(
+			(text) => { input = text; },
+			() => { fileError = 'Could not read this file.'; }
+		);
+	});
 </script>
 
 <TextToolShell
@@ -67,6 +80,10 @@
 	description="Free online find and replace tool. Bulk substitute text with optional regular expressions, case-sensitive matching, and whole-word matching. 100% client-side."
 	{faqs}
 >
+	{#if fileError}
+		<p role="alert" class="mb-4 text-sm text-error">{fileError}</p>
+	{/if}
+
 	<div class="space-y-5">
 		<div class="grid gap-3 sm:grid-cols-2">
 			<label class="space-y-1.5">
