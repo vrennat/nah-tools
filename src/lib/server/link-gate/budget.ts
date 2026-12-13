@@ -71,7 +71,7 @@ export function blockCap(raw: string | undefined, networkShare: number): number 
 }
 
 export function logBudgetError(reason: string): void {
-	console.error(JSON.stringify({ event: 'link_gate_budget_error', reason }));
+	console.error(JSON.stringify({ event: 'link_gate_budget_error', reason, alert: 'counter_failure' }));
 }
 
 /** Calls used so far today, or null (logged) when the counter cannot be read. */

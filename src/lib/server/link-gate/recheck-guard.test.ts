@@ -20,12 +20,14 @@ const unchecked: GateDecision = {
 	log: { event: 'link_gate_allow_unchecked', reason: 'fetch_timeout', host: 'a.example' }
 };
 let info: ReturnType<typeof vi.spyOn>;
+let errors: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
+	errors = vi.spyOn(console, 'error').mockImplementation(() => {});
 	info = vi.spyOn(console, 'info').mockImplementation(() => {});
 });
 afterEach(() => vi.restoreAllMocks());
 
-async function recheckWith(result: GateDecision) {
+async function recheckWith(result: GateDecision, logger = info) {
 	const { db, sqlite } = migratedDb();
 	await createLink(db, 'code0001', 'https://a.example/', '');
 	verdicts.push(result);
@@ -38,7 +40,7 @@ async function recheckWith(result: GateDecision) {
 	});
 	await Promise.all(tasks);
 	const row = sqlite.prepare('SELECT is_active, disabled_reason FROM redirects').get();
-	const done = info.mock.calls
+	const done = logger.mock.calls
 		.map((c: unknown[]) => JSON.parse(c[0] as string) as { event: string })
 		.find((e: { event: string }) => e.event === 'link_gate_recheck_done');
 	return { row, done };
@@ -49,10 +51,29 @@ describe('recheck guard', () => {
 		const { row, done } = await recheckWith({
 			verdict: 'block',
 			message: 'paused',
-			log: { event: 'link_gate_budget_exhausted' as never, reason: 'daily_model_cap', host: 'a.example' }
-		});
+			log: { event: 'link_gate_budget_exhausted', reason: 'daily_model_cap', host: 'a.example' }
+		}, errors);
 		expect(row).toEqual({ is_active: 1, disabled_reason: null });
 		expect(done).toMatchObject({ verdict: 'block', result_event: 'link_gate_budget_exhausted', disabled: false });
+	});
+
+	it.each(['model_malformed_answer', 'ai_binding_missing'])('alerts on a recheck with %s', async (reason) => {
+		const { done } = await recheckWith({
+			verdict: 'allow',
+			log: { event: 'link_gate_allow_unchecked', reason, host: 'a.example' }
+		}, errors);
+		expect(done).toMatchObject({ result_event: 'link_gate_allow_unchecked', reason, alert: 'model_failure' });
+	});
+
+	it.each(['network_daily_model_cap', 'block_daily_model_cap'])('logs %s at info without an alert', async (reason) => {
+		const { done } = await recheckWith({
+			verdict: 'block',
+			message: 'paused',
+			log: { event: 'link_gate_network_budget_exhausted', reason, host: 'a.example' }
+		});
+		expect(done).toMatchObject({ result_event: 'link_gate_network_budget_exhausted', reason });
+		expect(done).not.toHaveProperty('alert');
+		expect(errors).not.toHaveBeenCalled();
 	});
 
 	it.each(['link_gate_block', 'link_gate_block_download'] as const)('disables the link on %s', async (event) => {

@@ -158,12 +158,15 @@ describe('POST /api/bio (create with initial links)', () => {
 	});
 
 	it('creates the links and logs them as unchecked when the model fails', async () => {
+		const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
 		modelFails = true;
 		const res = await create('hank', [{ url: 'https://ok.example/', title: 'Site' }]);
 		expect(res.status).toBe(201);
 		expect(linkUrls()).toEqual(['https://ok.example/']);
-		const info = vi.mocked(console.info).mock.calls.map((c) => JSON.parse(c[0] as string));
-		expect(info).toContainEqual(expect.objectContaining({ event: 'link_gate_allow_unchecked', reason: 'model_error' }));
+		const logged = errors.mock.calls.map((c) => JSON.parse(c[0] as string));
+		expect(logged).toContainEqual(
+			expect.objectContaining({ event: 'link_gate_allow_unchecked', reason: 'model_error', alert: 'model_failure' })
+		);
 	});
 
 	it('checks initial links in parallel', async () => {

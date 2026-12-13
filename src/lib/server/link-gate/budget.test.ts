@@ -77,9 +77,9 @@ describe('daily model-call budget (D1)', () => {
 		const d = await judgeWithinBudget({ env: { DB: db } } as never, 'https://a.example/', { ai: model, fetchImpl });
 		expect(d).toEqual({ verdict: 'allow' });
 		expect(model.run).toHaveBeenCalledTimes(1);
-		expect(err.mock.calls.map((c) => JSON.parse(c[0] as string).reason)).toEqual([
-			'counter_read_failed',
-			'counter_write_failed'
+		expect(err.mock.calls.map((c) => JSON.parse(c[0] as string))).toEqual([
+			{ event: 'link_gate_budget_error', reason: 'counter_read_failed', alert: 'counter_failure' },
+			{ event: 'link_gate_budget_error', reason: 'counter_write_failed', alert: 'counter_failure' }
 		]);
 	});
 

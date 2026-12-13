@@ -337,13 +337,16 @@ describe('recheck budgets', () => {
 		try {
 			behaviour = ['phish', 'phish'];
 			const p = platform();
+			const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
 			const inner = p.env.AI.run.getMockImplementation()!;
 			p.env.AI.run.mockImplementation(async (m: string, input: unknown) => {
 				await new Promise((r) => setTimeout(r, 6_000));
 				return inner(m, input);
 			});
 			await createWithFakeTime(p);
-			expect(events()[0]).toMatchObject({ event: 'link_gate_allow_unchecked', reason: 'model_timeout' });
+			expect(JSON.parse(errors.mock.calls[0][0])).toMatchObject({
+				event: 'link_gate_allow_unchecked', reason: 'model_timeout', alert: 'model_failure'
+			});
 			expect(row()).toMatchObject({ is_active: 0, disabled_reason: 'destination_flagged' });
 		} finally {
 			vi.useRealTimers();
@@ -370,7 +373,8 @@ describe('recheck budgets', () => {
 				)
 			);
 			await createWithFakeTime(platform());
-			expect(events()[0]).toMatchObject({ event: 'link_gate_allow_unchecked' });
+			expect(events()[0]).toMatchObject({ event: 'link_gate_allow_unchecked', reason: 'fetch_timeout' });
+			expect(events()[0]).not.toHaveProperty('alert');
 			expect(row()).toMatchObject({ is_active: 0, disabled_reason: 'destination_flagged' });
 		} finally {
 			vi.useRealTimers();

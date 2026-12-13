@@ -20,7 +20,7 @@ import {
 import { dailySalt, hashIdentity, networkKey } from '$server/creation-limits';
 import { cacheRedirectRow, disableFlaggedRedirect } from '$server/db';
 import type { UTMParams } from '$qr/types';
-import { judgeDestination, type GateDecision, type GateDeps } from './index';
+import { judgeDestination, type GateDecision, type GateDeps, type GateLog } from './index';
 
 /**
  * The URL the redirect worker will send visitors to: the stored destination
@@ -78,13 +78,27 @@ export function isOwnSite(url: string): boolean {
 	}
 }
 
+// Classify the underlying decision even when the line is a recheck summary.
+function writeGateResult(log: GateLog | undefined, line: object): void {
+	if (log?.event === 'link_gate_budget_exhausted') {
+		console.error(JSON.stringify({ ...line, alert: 'daily_cap_reached' }));
+	} else if (
+		log?.event === 'link_gate_allow_unchecked' &&
+		['model_error', 'model_timeout', 'model_malformed_answer', 'ai_binding_missing'].includes(log.reason)
+	) {
+		console.error(JSON.stringify({ ...line, alert: 'model_failure' }));
+	} else {
+		console.info(JSON.stringify(line));
+	}
+}
+
 /**
  * Write the decision's log line, if it has one: one JSON object with a fixed
  * event name and reason code, the destination host and status, and model
  * scores. Never the path, query or anything about the person creating the link.
  */
 export function logGateDecision(decision: GateDecision): void {
-	if (decision.log) console.info(JSON.stringify(decision.log));
+	if (decision.log) writeGateResult(decision.log, decision.log);
 }
 
 export const BUDGET_EXHAUSTED_MESSAGE =
@@ -415,16 +429,14 @@ export function scheduleRecheck(
 				await cacheRedirectRow(kv, db, link.shortCode);
 			}
 		}
-		console.info(
-			JSON.stringify({
-				event: 'link_gate_recheck_done',
-				verdict: result.verdict,
-				result_event: result.log?.event ?? null,
-				reason: result.log?.reason ?? null,
-				host: result.log?.host ?? null,
-				disabled
-			})
-		);
+		writeGateResult(result.log, {
+			event: 'link_gate_recheck_done',
+			verdict: result.verdict,
+			result_event: result.log?.event ?? null,
+			reason: result.log?.reason ?? null,
+			host: result.log?.host ?? null,
+			disabled
+		});
 	})().catch(() => {
 		console.error(JSON.stringify({ event: 'link_gate_recheck_error', reason: `${stage}_failed` }));
 	});

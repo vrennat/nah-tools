@@ -109,6 +109,7 @@ describe('POST /api/links', () => {
 		const res = await links.POST({ request: req('POST', { url: 'https://down.example/' }), platform: platform() } as never);
 		expect(res.status).toBe(201);
 		expect(rows()).toEqual([{ destination_url: 'https://down.example/', is_active: 1 }]);
+		expect(logged()[0]).not.toHaveProperty('alert');
 		expect(logged()).toEqual([
 			expect.objectContaining({ event: 'link_gate_allow_unchecked', reason: 'network_error' }),
 			{ event: 'link_gate_recheck_started', host: 'down.example' }
@@ -119,12 +120,15 @@ describe('POST /api/links', () => {
 describe('daily model-call limit', () => {
 	beforeEach(() => vi.mocked(enforceCreationLimits).mockClear());
 	it('refuses a new link with 503 and a clear message once the day\'s limit is used up', async () => {
+		const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
 		sqlite.prepare("INSERT INTO link_gate_budget (day, calls) VALUES (?, 5000)").run(new Date().toISOString().slice(0, 10));
 		await expect(
 			links.POST({ request: req('POST', { url: 'https://ok.example/' }), platform: platform() } as never)
 		).rejects.toMatchObject({ status: 503, body: { message: expect.stringMatching(/paused for today/) } });
 		expect(rows()).toEqual([]);
-		expect(logged()).toEqual([expect.objectContaining({ event: 'link_gate_budget_exhausted', reason: 'daily_model_cap' })]);
+		expect(errors.mock.calls.map(([line]) => JSON.parse(line))).toEqual([
+			{ event: 'link_gate_budget_exhausted', reason: 'daily_model_cap', host: 'ok.example', alert: 'daily_cap_reached' }
+		]);
 		// Refused before the creator's own allowance is charged.
 		expect(enforceCreationLimits).not.toHaveBeenCalled();
 		expect(fetch).not.toHaveBeenCalled();
