@@ -181,7 +181,7 @@ export async function reserveNetworkCall(
 		try {
 			await db.prepare('DELETE FROM link_gate_network_budget WHERE day < ?').bind(day).run();
 		} catch {
-			logBudgetError('network_counter_cleanup_failed');
+			console.error(JSON.stringify({ event: 'link_gate_budget_error', reason: 'network_counter_cleanup_failed' }));
 		}
 	}
 	return { ok: true, day };

@@ -165,7 +165,9 @@ describe('per-network share (judgeWithinBudget)', () => {
 				/^DELETE/.test(sql) ? { bind: () => ({ run: async () => Promise.reject(new Error('D1 down')) }) } : db.prepare(sql)
 		} as unknown as D1Database;
 		expect(await reserveNetworkCall(failing, 'net-a', 60)).toEqual({ ok: true, day: budgetDay() });
-		expect(err.mock.calls.map((c: unknown[]) => JSON.parse(c[0] as string).reason)).toEqual(['network_counter_cleanup_failed']);
+		expect(err.mock.calls.map((c: unknown[]) => JSON.parse(c[0] as string))).toEqual([
+			{ event: 'link_gate_budget_error', reason: 'network_counter_cleanup_failed' }
+		]);
 	});
 
 	it("deletes earlier days' rows on a network's first call of the day", async () => {
