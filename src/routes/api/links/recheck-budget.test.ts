@@ -82,10 +82,12 @@ describe('recheck within the daily model-call limit', () => {
 	});
 
 	it('leaves the link active and logged when the limit is used up before the recheck calls the model', async () => {
+		const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
 		// The first check uses the one call; by the time the recheck reaches the model, none is left.
 		expect(await create('1')).toEqual({ is_active: 1, disabled_reason: null });
 		expect(ai.run).toHaveBeenCalledTimes(1);
-		expect(events(info).at(-1)).toMatchObject({
+		expect(events(errors).at(-1)).toMatchObject({
+			alert: 'daily_cap_reached',
 			event: 'link_gate_recheck_done',
 			verdict: 'block',
 			result_event: 'link_gate_budget_exhausted',
