@@ -6,7 +6,7 @@
 <article class="mx-auto max-w-3xl space-y-8">
 	<header class="space-y-2">
 		<h1 class="font-display text-3xl font-800 tracking-tight sm:text-4xl">Privacy Policy</h1>
-		<p class="text-sm text-text-muted">Last updated: October 31, 2026</p>
+		<p class="text-sm text-text-muted">Last updated: December 13, 2026</p>
 	</header>
 	<p class="text-lg text-text-muted">
 		Most tools process your files and text in your browser. Short links, dynamic QR codes and
@@ -82,7 +82,8 @@
 		<h2 class="text-xl font-bold">Network services and offline use</h2>
 		<p class="text-text-muted">
 			Cloudflare provides hosting, storage, redirects and abuse-prevention services. The page template
-			loads Google Fonts. Media processing downloads FFmpeg from unpkg; transcription downloads
+			loads Google Fonts. The short link, dynamic QR code and bio page forms load Cloudflare
+			Turnstile to block automated submissions. Media processing downloads FFmpeg from unpkg; transcription downloads
 			models through Hugging Face; background removal downloads models from a Cloudflare R2 host.
 			These hosts receive the requests needed to deliver those resources; local processing does not
 			mean there are no third-party connections.

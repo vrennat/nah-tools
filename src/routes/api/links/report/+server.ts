@@ -20,7 +20,7 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 
 	// Rate-limit valid requests before touching the database
 	const ip = request.headers.get('cf-connecting-ip') || 'unknown';
-	if (!checkRateLimit(ip)) {
+	if (!checkRateLimit(`report:${ip}`)) {
 		throw error(429, 'Rate limit exceeded. Try again later.');
 	}
 

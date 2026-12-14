@@ -6,17 +6,22 @@
 	While `turnstileEnabled && !token`, keep submit disabled ("Verifying…").
 	and call ts.reset() after every submission (tokens are single-use, 300s TTL).
 
-	When PUBLIC_TURNSTILE_SITE_KEY is unset at build time this renders nothing and
-	token stays undefined; the server skips verification only while
-	TURNSTILE_SECRET_KEY is also unset, so set the site key first when deploying.
+	Production builds use the nah.tools widget's site key, which is public, so
+	no deploy can ship without the widget while the server enforces the secret.
+	PUBLIC_TURNSTILE_SITE_KEY overrides it at build time. In `vite dev` with the
+	variable unset this renders nothing and token stays undefined.
 -->
 <script lang="ts" module>
 	import * as publicEnv from '$env/static/public';
+	/** Public site key of the `nah-tools` widget, which only allows nah.tools. */
+	const PRODUCTION_SITE_KEY = '0x4AAAAAAGuYVeTnLFP3FRJT';
+
 	// Namespace import: a named import of an unset variable fails the build, and
 	// $env/dynamic/public is unavailable on these prerendered pages. The cast is
 	// needed because the generated type omits unset variables.
 	const siteKey: string | undefined =
-		(publicEnv as Record<string, string | undefined>).PUBLIC_TURNSTILE_SITE_KEY || undefined;
+		(publicEnv as Record<string, string | undefined>).PUBLIC_TURNSTILE_SITE_KEY ||
+		(import.meta.env.PROD ? PRODUCTION_SITE_KEY : undefined);
 
 	/** True when the widget renders; forms should wait for a token before submitting. */
 	export const turnstileEnabled = !!siteKey;
