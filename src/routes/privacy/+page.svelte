@@ -47,8 +47,8 @@
 			device category and referring URL in D1.
 		</p>
 		<p class="text-text-muted">
-			API requests use IP addresses for rate limiting. Limits on creating and changing links and QR
-			codes count per network and per passphrase using hashes salted with a random value that
+			API requests use IP addresses for rate limiting. Limits on creating and changing links, QR
+			codes and bio pages count per network and per passphrase using hashes salted with a random value that
 			changes every day; these counters expire after two days and the IP address and passphrase
 			themselves are not stored. The link safety check described below also counts its checks per
 			network, and for IPv6 also per /48 address block, for the current day, in our database, under

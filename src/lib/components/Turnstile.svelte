@@ -101,6 +101,9 @@
 			cancelled = true;
 			if (api && widgetId) api.remove(widgetId);
 			widgetId = null;
+			// The page keeps the bound token after the widget is gone, and it
+			// may already be spent, so the next widget must issue a new one.
+			token = undefined;
 		};
 	});
 
