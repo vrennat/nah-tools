@@ -7,6 +7,8 @@
 TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
 
 # PUBLIC_TURNSTILE_SITE_KEY is NOT read from this file. It is inlined into the
-# client bundle at build time from the build environment (shell env or .env):
+# client bundle at build time from the build environment (shell env or .env).
+# Production builds default to the nah.tools site key, which does not work on
+# localhost, so build for local `wrangler dev` with Cloudflare's test key:
 #   PUBLIC_TURNSTILE_SITE_KEY=1x00000000000000000000AA bun run build
-# (Cloudflare's documented always-pass test site key.) Unset = no widget.
+# Never deploy a build made with a test key: every create would be rejected.

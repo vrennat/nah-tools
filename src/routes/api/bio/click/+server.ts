@@ -17,7 +17,8 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 
 	// Rate-limit valid click logging requests to prevent artificial inflation
 	const ip = request.headers.get('cf-connecting-ip') || 'unknown';
-	if (!checkRateLimit(ip)) {
+	// Its own bucket, so clicks on a bio page never block creating or reporting.
+	if (!checkRateLimit(`click:${ip}`, 1, { max: 60 })) {
 		throw error(429, 'Rate limit exceeded. Try again later.');
 	}
 

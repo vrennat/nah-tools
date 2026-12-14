@@ -92,7 +92,7 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 
 	// Rate limit
 	const ip = request.headers.get('cf-connecting-ip') || 'unknown';
-	if (!checkRateLimit(ip)) {
+	if (!checkRateLimit(`bio:${ip}`)) {
 		throw error(429, 'Rate limit exceeded. Try again later.');
 	}
 
@@ -134,16 +134,15 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 		if (!safety.safe) continue;
 		initialLinks.push({ url: normalizedUrl, title: link.title, index: link.index });
 	}
-	// Each initial link costs a destination check, so together they count
-	// against the shared per-network link-creation budget, like links added later.
+	// Every new profile counts against the shared per-network creation limits
+	// (KV-backed), and each initial link costs one more destination check, so a
+	// profile costs one per link and at least one.
 	// At the daily model-call limit, refuse before the allowance is charged
 	// (links to nah.tools itself are not checked, so they need no model).
 	const budget = initialLinks.some((link) => !isOwnSite(link.url))
 		? await assertModelBudget(platform, request, '')
 		: {};
-	if (initialLinks.length > 0) {
-		await enforceCreationLimits(platform, request, passphrase, initialLinks.length);
-	}
+	await enforceCreationLimits(platform, request, passphrase, Math.max(1, initialLinks.length));
 	// Checked a few at a time, not one by one (twenty slow destinations would
 	// take minutes) and not all at once (queued fetches would time out and be
 	// allowed unchecked). Any block rejects the request before anything is written.

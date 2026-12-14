@@ -110,6 +110,13 @@ describe('POST /api/bio (create with initial links)', () => {
 		expect(vi.mocked(enforceCreationLimits).mock.calls[0][3]).toBe(2);
 	});
 
+	it('charges a profile with no links one unit of the creation limits', async () => {
+		vi.mocked(enforceCreationLimits).mockClear();
+		await create('gina', []);
+		expect(enforceCreationLimits).toHaveBeenCalledTimes(1);
+		expect(vi.mocked(enforceCreationLimits).mock.calls[0][3]).toBe(1);
+	});
+
 	it('creates nothing and checks nothing when the budget is spent', async () => {
 		vi.mocked(enforceCreationLimits).mockRejectedValueOnce(Object.assign(new Error('limit'), { status: 429 }));
 		await expect(create('fred', [{ url: 'https://ok.example/', title: 'Site' }])).rejects.toMatchObject({ status: 429 });
@@ -395,6 +402,7 @@ describe('bio links and the daily model-call limit', () => {
 
 	it('refuses adding a link at the limit with 503 before charging the allowance', async () => {
 		await create('lim4', []);
+		vi.mocked(enforceCreationLimits).mockClear();
 		atLimit();
 		await expect(
 			bioLinks.POST({

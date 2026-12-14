@@ -133,7 +133,7 @@ export function validateHandle(handle: string): { valid: boolean; reason?: strin
 // Simple in-memory rate limiter (resets per Worker isolate)
 const rateLimitMap = new Map<string, number[]>();
 const RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000; // 1 hour
-const RATE_LIMIT_MAX = 10; // 10 creates per IP per hour
+const RATE_LIMIT_MAX = 10; // default per key per hour
 
 export interface RateLimitOptions {
 	/** Time window in milliseconds (default: 1 hour) */
