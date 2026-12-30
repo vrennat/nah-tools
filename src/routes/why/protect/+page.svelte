@@ -141,11 +141,6 @@
 						<td class="py-3"><a href="/photo/rm-bg" class="text-accent underline hover:text-accent-hover">nah.tools/photo</a></td>
 					</tr>
 					<tr class="border-b border-border/50">
-						<td class="py-3 pr-4">Link shorteners</td>
-						<td class="py-3 pr-4"><a href="https://github.com/YOURLS/YOURLS" target="_blank" rel="noopener noreferrer" class="text-accent underline hover:text-accent-hover">YOURLS</a>, <a href="https://github.com/sethcottle/littlelink" target="_blank" rel="noopener noreferrer" class="text-accent underline hover:text-accent-hover">LittleLink</a></td>
-						<td class="py-3"><a href="/links" class="text-accent underline hover:text-accent-hover">nah.tools/links</a></td>
-					</tr>
-					<tr class="border-b border-border/50">
 						<td class="py-3 pr-4">Data broker removal</td>
 						<td class="py-3 pr-4"><a href="https://cppa.ca.gov/data_broker_registry/" target="_blank" rel="noopener noreferrer" class="text-accent underline hover:text-accent-hover">CA DROP platform</a>, <a href="https://easyoptouts.com/" target="_blank" rel="noopener noreferrer" class="text-accent underline hover:text-accent-hover">EasyOptOuts</a> ($20/yr)</td>
 						<td class="py-3"><a href="/remove" class="text-accent underline hover:text-accent-hover">nah.tools/remove</a></td>

@@ -6,25 +6,12 @@
 <article class="mx-auto max-w-3xl space-y-8">
 	<header class="space-y-2">
 		<h1 class="font-display text-3xl font-800 tracking-tight sm:text-4xl">Terms of Service</h1>
-		<p class="text-sm text-text-muted">Last updated: March 2026</p>
+		<p class="text-sm text-text-muted">Last updated: December 29, 2026</p>
 	</header>
 
 	<p class="text-lg text-text-muted">
-		nah is a free, open-source QR code generator. Use it for any lawful purpose.
-		We provide it as-is with no guarantees. Don't use our dynamic code redirect service for
-		spam, malware, or illegal content. That's basically it.
+		nah provides free, open-source browser tools. Use them for any lawful purpose.
 	</p>
-
-	<section class="space-y-3">
-		<h2 class="text-xl font-bold">The Service</h2>
-		<p class="text-text-muted">
-			nah is provided free of charge, as-is. It offers two things:
-		</p>
-		<ul class="list-disc space-y-1 pl-6 text-text-muted">
-			<li><strong>Static QR code generation</strong> — runs entirely in your browser. Once generated, we have no control over the codes.</li>
-			<li><strong>Dynamic QR code redirects</strong> — an optional service where QR codes point to a short URL on our servers that redirects to your chosen destination.</li>
-		</ul>
-	</section>
 
 	<section class="space-y-3">
 		<h2 class="text-xl font-bold">Static QR Codes</h2>
@@ -35,11 +22,18 @@
 	</section>
 
 	<section class="space-y-3">
-		<h2 class="text-xl font-bold">Dynamic QR Codes</h2>
+		<h2 class="text-xl font-bold">Existing short links and dynamic QR codes</h2>
 		<p class="text-text-muted">
-			Dynamic QR codes route through our redirect servers. We provide this service on a best-effort
-			basis. We reserve the right to deactivate any dynamic code used for malicious purposes, including
-			but not limited to:
+			Active, unexpired links still redirect on a best-effort basis. Creation and management
+			have ended. Link-in-bio pages are no longer available.
+		</p>
+		<p class="text-text-muted">
+			The redirect service looks up the code or alias, destination, status, expiry and UTM
+			fields in KV or D1. It caches redirect details for one hour. It does not change database
+			records or log clicks. See our <a href="/privacy" class="text-accent underline">privacy policy</a>.
+		</p>
+		<p class="text-text-muted">
+			We may disable links used for harmful purposes, including the following.
 		</p>
 		<ul class="list-disc space-y-1 pl-6 text-text-muted">
 			<li>Phishing or credential harvesting</li>
@@ -48,10 +42,6 @@
 			<li>Illegal content of any kind</li>
 			<li>Deceptive redirects (e.g., a code labeled "restaurant menu" that leads to a phishing page)</li>
 		</ul>
-		<p class="text-text-muted">
-			You are responsible for saving your passphrase. We cannot recover it. If you lose it, you lose
-			management access to your dynamic code.
-		</p>
 	</section>
 
 	<section class="space-y-3">
@@ -68,8 +58,7 @@
 		<h2 class="text-xl font-bold">Acceptable Use</h2>
 		<p class="text-text-muted">
 			You may use nah for any lawful purpose, including commercial use. Don't attempt to
-			overload or attack our servers, circumvent rate limits, or use automated scripts to
-			bulk-create dynamic codes.
+			overload or attack our servers or circumvent rate limits.
 		</p>
 	</section>
 

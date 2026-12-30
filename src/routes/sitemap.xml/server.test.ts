@@ -12,7 +12,6 @@ const EXPECTED_PATHS = [
 	'/why/resume',
 	'/why/pdf',
 	'/why/photo',
-	'/why/links',
 	'/why/remove',
 	'/why/invoice',
 	'/why/pptx',
@@ -116,8 +115,6 @@ const EXPECTED_PATHS = [
 	'/resume',
 	'/invoice',
 	'/signature',
-	'/links',
-	'/bio',
 	'/remove',
 	// Dev tools
 	'/dev/json',

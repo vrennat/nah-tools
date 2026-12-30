@@ -1,11 +1,11 @@
 import type { Handle } from '@sveltejs/kit';
+import { dev } from '$app/environment';
+import { retiredResponse } from '$lib/server/retired';
 
 export const handle: Handle = async ({ event, resolve }) => {
-	const response = await resolve(event);
-
-	if (response.status === 429 && event.locals.retryAfter !== undefined) {
-		response.headers.set('Retry-After', String(event.locals.retryAfter));
-	}
+	// Vite dev runs without the Cloudflare entry point.
+	const retired = dev && retiredResponse(event.url.pathname);
+	const response = retired || await resolve(event);
 
 	// Enable cross-origin isolation for SharedArrayBuffer (needed by ONNX Runtime WASM threads).
 	// credentialless allows cross-origin resources (fonts, analytics) without CORP headers.

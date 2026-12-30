@@ -249,8 +249,7 @@
 			the alternative shouldn't cost hundreds of dollars a year.
 		</p>
 		<p class="mb-4 leading-relaxed text-text-muted">
-			nah is a free, open-source QR code generator. It supports every feature the paid
-			tools charge for: custom colors, dot styles, logo embedding, gradients, SVG and high-resolution
+			nah generates static QR codes. It supports custom colors, dot styles, logo embedding, gradients, SVG and high-resolution
 			PNG export, WiFi codes, vCard codes, and batch generation. There is no signup, no trial,
 			no account, no expiration, and no catch.
 		</p>
@@ -260,15 +259,7 @@
 			device, and the result belongs to you.
 		</p>
 		<p class="mb-4 leading-relaxed text-text-muted">
-			We also offer <a href="/qr" class="text-accent underline hover:text-accent-hover">dynamic QR codes</a>
-			for cases where you genuinely need to change a destination after printing. These run through
-			a lightweight redirect service on Cloudflare Workers. The total infrastructure cost is $5
-			per month for up to 10 million redirects. We don't charge for this because, at that price
-			point, there's nothing meaningful to charge for.
-		</p>
-		<p class="mb-4 leading-relaxed text-text-muted">
-			There are no ads, no tracking cookies, no email collection, and no analytics beyond basic
-			redirect counts for dynamic codes. The source code is
+			The source code is
 			<a href="https://github.com/vrennat/nah-tools" class="text-accent underline hover:text-accent-hover">public on GitHub</a>.
 			You can read every line, verify every claim, and self-host the entire thing if you want to.
 		</p>

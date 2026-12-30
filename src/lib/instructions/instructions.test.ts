@@ -27,11 +27,6 @@ describe('instruction coverage', () => {
 			}
 		}
 	});
-	it('distinguishes hosted services from local processing', () => {
-		expect(browserInstructions['/links'].privacy).toBe('hosted');
-		expect(browserInstructions['/bio'].privacy).toBe('hosted');
-		expect(browserInstructions['/qr'].privacy).toBe('mixed');
-	});
 	it('keeps browser processing primary for arbitrary media rather than app-only recordings', () => {
 		for (const [path, platform] of [['/audio/transcribe', 'ios'], ['/audio/transcribe', 'android'], ['/media/trim-audio', 'ios']] as const) {
 			const instructions = getInstructions(path)!;

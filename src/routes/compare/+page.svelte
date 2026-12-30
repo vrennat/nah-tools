@@ -4,12 +4,11 @@
 		{ name: 'Static QR codes', nah: true, qrpro: true, qrtiger: true, flowcode: false, uniqode: true, nahNote: 'Unlimited', flowcodeNote: 'All dynamic' },
 		{ name: 'No signup for static codes', nah: true, qrpro: false, qrtiger: true, flowcode: false, uniqode: true, qrproNote: 'Account required', qrtigerNote: 'Free static', uniqodeNote: 'Free static' },
 		{ name: 'Static codes never expire', nah: true, qrpro: true, qrtiger: true, flowcode: false, uniqode: true, qrproNote: 'Free static only', qrtigerNote: 'Free static only', flowcodeNote: 'All dynamic', uniqodeNote: 'Free static only' },
-		{ name: 'Dynamic codes without subscription', nah: true, qrpro: false, qrtiger: false, flowcode: false, uniqode: false, nahNote: 'Free', qrproNote: '14-day trial', qrtigerNote: 'Trial expiry', uniqodeNote: 'Trial expiry' },
 		{ name: 'Custom colors & dot styles', nah: true, qrpro: false, qrtiger: true, flowcode: true, uniqode: true, qrproNote: 'Paid plans' },
 		{ name: 'Logo embedding', nah: true, qrpro: false, qrtiger: true, flowcode: true, uniqode: true, qrproNote: 'Paid plans', qrtigerNote: 'Free static' },
 		{ name: 'SVG export', nah: true, qrpro: false, qrtiger: false, flowcode: false, uniqode: true, qrproNote: 'Paid plans', qrtigerNote: 'Paid plans', uniqodeNote: 'Free static' },
 		{ name: 'High-res PNG', nah: true, qrpro: false, qrtiger: false, flowcode: false, uniqode: false, nahNote: 'Any size', qrproNote: 'Paid plans', qrtigerNote: 'Paid plans', flowcodeNote: 'Paid', uniqodeNote: 'Paid plans' },
-		{ name: 'Dynamic QR codes', nah: true, qrpro: true, qrtiger: true, flowcode: true, uniqode: true, nahNote: 'Free', qrproNote: '$5-38/mo', qrtigerNote: '$7-37/mo', flowcodeNote: '$5-250/mo', uniqodeNote: '$5-49/mo' },
+		{ name: 'Dynamic QR codes', nah: false, qrpro: true, qrtiger: true, flowcode: true, uniqode: true, qrproNote: '$5-38/mo', qrtigerNote: '$7-37/mo', flowcodeNote: '$5-250/mo', uniqodeNote: '$5-49/mo' },
 		{ name: 'Batch generation', nah: true, qrpro: false, qrtiger: false, flowcode: false, uniqode: false, qrproNote: 'Paid plans', qrtigerNote: 'Paid plans', flowcodeNote: 'Enterprise', uniqodeNote: 'Paid plans' },
 		{ name: 'No ads or watermarks', nah: true, qrpro: false, qrtiger: false, flowcode: true, uniqode: true, qrproNote: 'Paid only', qrtigerNote: 'Paid only' },
 		{ name: 'Open source', nah: true, qrpro: false, qrtiger: false, flowcode: false, uniqode: false },
@@ -174,18 +173,8 @@
 				"How is this free? What's the catch?"
 			</p>
 			<p class="mb-4 leading-relaxed text-text-muted">
-				There is no catch. Here's how the economics work:
-			</p>
-			<p class="mb-4 leading-relaxed text-text-muted">
 				<strong class="text-text">Static QR codes</strong> are generated entirely in your browser.
-				Our server never sees your data and never does any work. Hosting static web pages on
-				Cloudflare is free — unlimited bandwidth, unlimited requests, forever.
-			</p>
-			<p class="mb-4 leading-relaxed text-text-muted">
-				<strong class="text-text">Dynamic QR codes</strong> use a tiny redirect server.
-				Cloudflare Workers costs us $5/month for up to 10 million redirects. The domain costs
-				$28.20/year. At our current usage, the total monthly cost of running nah.tools is less
-				than a cup of coffee.
+				The generator encodes your data directly in the pattern.
 			</p>
 			<p class="mb-4 leading-relaxed text-text-muted">
 				The source code is open on GitHub. There are no investors to satisfy, no growth targets

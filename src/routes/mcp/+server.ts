@@ -1,7 +1,7 @@
 import type { RequestHandler } from './$types';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { createMcpServer } from '$lib/server/mcp';
-import { checkRateLimit } from '$server/safety';
+import { checkRateLimit } from '$server/mcp/rate-limit';
 
 // Ensure the Accept header includes both types the SDK requires.
 // Some MCP clients (Claude Connectors) may not send the full header.
@@ -25,8 +25,7 @@ function ensureAcceptHeader(request: Request): Request {
 // Cloudflare Workers are stateless, so no session management.
 // enableJsonResponse avoids SSE streaming issues on Workers.
 async function handleMcpRequest(request: Request, clientIp: string): Promise<Response> {
-	// 30 requests/min per IP, namespaced so it doesn't interfere with link-creation limits.
-	if (!checkRateLimit(`mcp:${clientIp}`, 1, { windowMs: 60_000, max: 30 })) {
+	if (!checkRateLimit(clientIp)) {
 		return new Response(JSON.stringify({ error: 'Rate limit exceeded. Try again in a minute.' }), {
 			status: 429,
 			headers: { 'Content-Type': 'application/json' }

@@ -73,7 +73,7 @@
 		</div>
 		<div>
 			<h2 class="font-display text-lg font-700">Know where your data goes</h2>
-			<p class="mt-2 text-sm leading-relaxed text-text-muted">Most tools process files on your device. Short links, dynamic QR codes, and published bio pages use our servers so others can open them.</p>
+			<p class="mt-2 text-sm leading-relaxed text-text-muted">Browser tools process files on your device. The MCP server processes files sent by AI clients.</p>
 			<a href="/trust" class="mt-3 inline-block text-sm font-medium text-accent hover:underline">Read about privacy and how the tools work &rarr;</a>
 		</div>
 	</section>

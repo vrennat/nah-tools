@@ -14,7 +14,7 @@ export const articles: Article[] = [
 		slug: 'qr',
 		title: 'The QR Code Shakedown',
 		summary: '1,500,000% markup on a free algorithm. 9,000+ one-star reviews.',
-		related: ['links', 'pdf'],
+		related: ['pdf'],
 		toolHref: '/qr',
 		toolCta: 'Create a free QR code',
 		datePublished: '2026-03-15',
@@ -51,20 +51,10 @@ export const articles: Article[] = [
 		dateModified: '2026-03-30'
 	},
 	{
-		slug: 'links',
-		title: 'The Link Shortener Shakedown',
-		summary: '$348/year for a database lookup that takes four milliseconds.',
-		related: ['qr', 'invoice'],
-		toolHref: '/links',
-		toolCta: 'Shorten links for free',
-		datePublished: '2026-03-30',
-		dateModified: '2026-03-30'
-	},
-	{
 		slug: 'remove',
 		title: 'The Data Broker Shakedown',
 		summary: '$129/year to exercise rights you already have. The $20 option works better.',
-		related: ['links', 'resume'],
+		related: ['resume'],
 		toolHref: '/remove',
 		toolCta: 'Start removing your data for free',
 		datePublished: '2026-03-30',

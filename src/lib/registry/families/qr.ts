@@ -8,9 +8,9 @@ export const qrTools: ToolEntry[] = [
 		path: '/qr',
 		family: 'qr',
 		name: 'QR Code Generator',
-		description: 'URL, WiFi, vCard, batch export, dynamic codes. No expiration. No paywall.',
+		description: 'URL, WiFi, vCard, batch export. No expiration. No paywall.',
 		icon: 'M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 3.5V16m-3.5 4H20v-3.5M4 4h4v4H4V4zm12 0h4v4h-4V4zM4 16h4v4H4v-4z',
-		keywords: ['qr code', 'qr', 'generator', 'barcode', 'scan', 'dynamic qr'],
+		keywords: ['qr code', 'qr', 'generator', 'barcode', 'scan'],
 		popular: true,
 		sitemap: { changefreq: 'weekly', priority: 1.0 }
 	},

@@ -17,7 +17,7 @@
 		"@type": "WebSite",
 		"name": "nah",
 		"url": "https://nah.tools",
-		"description": "Free, open-source tools for PDFs, images, QR codes, and everyday tasks. Most tools process files in your browser; hosted links and pages use our servers.",
+		"description": "Free, open-source tools for PDFs, images, QR codes, and everyday tasks.",
 		"potentialAction": {
 			"@type": "SearchAction",
 			"target": "https://nah.tools/?q={search_term_string}",
