@@ -23,11 +23,5 @@
 			"binding": "KV",
 			"id": "e61ce66823e24e5dba2c0a7a9e4556c0"
 		}
-	],
-	"analytics_engine_datasets": [
-		{
-			"binding": "CLICKS",
-			"dataset": "nah_clicks"
-		}
 	]
 }
