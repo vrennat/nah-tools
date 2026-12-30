@@ -1,7 +1,7 @@
 {
   "checked": "2026-10-31",
-  "registryEntries": 116,
-  "toolCount": 110,
+  "registryEntries": 114,
+  "toolCount": 108,
   "guideCount": 6,
   "tools": [
     {
@@ -923,32 +923,6 @@
       "path": "/signature",
       "family": "standalone",
       "name": "Email Signatures",
-      "browser": true,
-      "platforms": {
-        "mac": "browser",
-        "windows": "browser",
-        "ios": "browser",
-        "android": "browser"
-      },
-      "optionalRecordingsOnly": []
-    },
-    {
-      "path": "/links",
-      "family": "standalone",
-      "name": "Link Shortener",
-      "browser": true,
-      "platforms": {
-        "mac": "browser",
-        "windows": "browser",
-        "ios": "browser",
-        "android": "browser"
-      },
-      "optionalRecordingsOnly": []
-    },
-    {
-      "path": "/bio",
-      "family": "standalone",
-      "name": "Link in Bio",
       "browser": true,
       "platforms": {
         "mac": "browser",

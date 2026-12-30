@@ -18,5 +18,4 @@ export interface NativeMethod {
 export interface BrowserMethod {
 	steps: string[];
 	caveat: string;
-	privacy: 'local' | 'hosted' | 'mixed';
 }

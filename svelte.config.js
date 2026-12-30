@@ -6,17 +6,7 @@ const config = {
 		runes: true
 	},
 	kit: {
-		adapter: adapter({
-			// The Workers AI binding is remote-only. Without this, prerendering and
-			// `vite dev` open a remote wrangler session, which needs a Cloudflare
-			// login. Locally the AI binding is then absent and the link spam gate
-			// allows new links unchecked (logged); the deployed Worker has the binding.
-			platformProxy: { remoteBindings: false },
-			routes: {
-				include: ['/*'],
-				exclude: ['<all>']
-			}
-		}),
+		adapter: adapter({ config: 'wrangler.svelte.jsonc' }),
 		alias: {
 			$components: 'src/lib/components',
 			$photo: 'src/lib/photo',
@@ -27,7 +17,6 @@ const config = {
 			$pptx: 'src/lib/pptx',
 			$remove: 'src/lib/remove',
 			$resume: 'src/lib/resume',
-			$bio: 'src/lib/bio',
 			$invoice: 'src/lib/invoice',
 			$signature: 'src/lib/signature',
 			$convert: 'src/lib/convert',

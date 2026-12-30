@@ -25,7 +25,6 @@ const staticRoutes: { path: string; changefreq: string; priority: string }[] = [
 	{ path: '/why/resume', changefreq: 'monthly', priority: '0.6' },
 	{ path: '/why/pdf', changefreq: 'monthly', priority: '0.6' },
 	{ path: '/why/photo', changefreq: 'monthly', priority: '0.6' },
-	{ path: '/why/links', changefreq: 'monthly', priority: '0.6' },
 	{ path: '/why/remove', changefreq: 'monthly', priority: '0.6' },
 	{ path: '/why/invoice', changefreq: 'monthly', priority: '0.6' },
 	{ path: '/why/pptx', changefreq: 'monthly', priority: '0.6' },

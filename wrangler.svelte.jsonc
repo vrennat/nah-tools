@@ -1,0 +1,5 @@
+{
+	// Build SvelteKit's _worker.js in the assets directory. Wrangler deploys
+	// worker.ts, which handles retired paths before SvelteKit parses requests.
+	"assets": { "directory": ".svelte-kit/cloudflare" }
+}

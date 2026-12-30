@@ -29,23 +29,6 @@ export const standaloneTools: ToolEntry[] = [
 		sitemap: { changefreq: 'weekly', priority: 1.0 }
 	},
 	{
-		path: '/links',
-		family: 'standalone',
-		name: 'Link Shortener',
-		description: 'Custom aliases, click analytics, UTM builder.',
-		keywords: ['link shortener', 'url shortener', 'url', 'analytics', 'utm', 'short url'],
-		popular: true,
-		sitemap: { changefreq: 'weekly', priority: 1.0 }
-	},
-	{
-		path: '/bio',
-		family: 'standalone',
-		name: 'Link in Bio',
-		description: 'Your links, your page, no signup.',
-		keywords: ['link in bio', 'linktree', 'page'],
-		sitemap: { changefreq: 'weekly', priority: 0.9 }
-	},
-	{
 		path: '/remove',
 		family: 'standalone',
 		name: 'Data Broker Opt-Out Requests',

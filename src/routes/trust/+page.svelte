@@ -1,8 +1,8 @@
 <svelte:head>
 	<title>How it works | nah.tools</title>
-	<meta name="description" content="How nah.tools works: local browser processing, hosted links and bio pages, model downloads and practical limits." />
+	<meta name="description" content="How nah.tools works: local browser processing, existing redirects, model downloads and practical limits." />
 	<meta property="og:title" content="How it works | nah.tools" />
-	<meta property="og:description" content="Local browser tools, hosted redirects and public bio pages. What runs where and what to expect." />
+	<meta property="og:description" content="Local browser tools, redirects and the MCP server. What runs where and what to expect." />
 	<meta property="og:type" content="website" />
 	<meta property="og:url" content="https://nah.tools/trust" />
 	<meta name="twitter:card" content="summary_large_image" />
@@ -41,19 +41,12 @@
 		</p>
 	</section>
 	<section class="space-y-3">
-		<h2 class="font-display text-2xl font-700">Hosted features</h2>
+		<h2 class="font-display text-2xl font-700">Server processing</h2>
 		<p class="leading-relaxed text-text-muted">
-			Short links and dynamic QR codes store redirect destinations and settings on Cloudflare D1
-			with KV caching. Link-in-bio pages store and publish the profile and links you provide.
-			These features depend on the hosted service; a static QR code instead contains its data directly.
-			Management uses passphrases stored as bcrypt hashes, without an account signup.
-		</p>
-		<p class="leading-relaxed text-text-muted">
-			Protected redirects record click details including location fields, device category, referrer
-			and a shortened user-agent string. Bio pages count views and record link-click details.
-			Rate limiting and optional Turnstile verification also use request information. Deactivation
-			disables a hosted record rather than deleting it. Read the <a href="/privacy" class="text-accent underline">privacy policy</a>
-			for the stored fields and the limits of what is known about infrastructure logging and retention.
+			AI clients send MCP requests and any attached files to our server.
+			Existing short links and dynamic QR codes still use go.nah.tools.
+			The redirect service does not record clicks. New QR codes are static.
+			See the <a href="/privacy" class="text-accent underline">privacy policy</a> for details.
 		</p>
 	</section>
 	<section class="space-y-3">
@@ -61,12 +54,11 @@
 		<p class="leading-relaxed text-text-muted">
 			Running computation in your browser reduces server processing work, but hosting, bandwidth,
 			model delivery and databases still have costs. The source code does not verify a current
-			monthly bill or guarantee future capacity, pricing or availability. Hosted APIs also apply rate limits.
+			monthly bill or guarantee future capacity, pricing or availability. The MCP server applies rate limits.
 		</p>
 		<p class="leading-relaxed text-text-muted">
 			The <a href="https://github.com/vrennat/nah-tools" class="text-accent underline">MIT-licensed source</a>
-			is available to inspect and self-host. Self-hosting hosted features requires configuring their
-			infrastructure and dependencies. You can also use your browser’s network tools to inspect the
+			is available to inspect and self-host. You can use your browser’s network tools to inspect the
 			requests made by the feature you are using; source code alone cannot reveal every live hosting setting.
 		</p>
 	</section>

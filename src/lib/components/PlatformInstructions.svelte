@@ -66,7 +66,7 @@
 					{#if tab.id === 'ios'}<p class="text-xs text-text-muted">The source documents iPhone controls; iPad layout may differ. The browser method is also available.</p>{/if}
 					<p class="text-xs text-text-muted">Source: <a href={native.source.url} class="text-accent underline underline-offset-2">{native.source.title}</a>. Checked {native.checked}.</p>
 				{:else}
-					<p class="text-sm text-text-muted">{instructions.browser.privacy === 'local' ? 'Processing happens on your device in the browser. Large files may exceed your device’s available memory.' : instructions.browser.privacy === 'hosted' ? 'Publishing sends your entered content to nah.tools to host it. Share only information you want others to see.' : 'Check the tool’s privacy notes: local creation and hosted features handle information differently.'}</p>
+					<p class="text-sm text-text-muted">Processing happens on your device in the browser. Large files may exceed your device’s available memory.</p>
 					{#if tab.id !== 'browser'}
 						<p class="text-sm text-text-muted">{tab.id === 'ios' ? 'For file tools, choose Browse in the file picker to find a document in Files. A result may open in a preview; use Share → Save to Files when offered.' : tab.id === 'android' ? 'For file tools, choose a document from the system file picker. Saved downloads are usually available in your browser’s Downloads menu or your file manager.' : 'For file tools, choose a copy of the original. Find saved results in your browser’s Downloads menu; your browser may ask where to save them.'} If processing fails, keep the original and try a smaller file or a desktop browser.</p>
 					{/if}

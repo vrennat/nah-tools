@@ -4,10 +4,8 @@
 
 ## Tools
 
-- [QR Code Generator](https://nah.tools/qr): Create QR codes for URLs, text, WiFi, vCard, email, phone, and SMS. Full style customization, batch export, and dynamic codes with editable destinations. Free forever — no expiration, no watermarks.
+- [QR Code Generator](https://nah.tools/qr): Create QR codes for URLs, text, WiFi, vCard, email, phone, and SMS. Customize the style and export codes in batches. Free forever — no expiration, no watermarks.
 - [PDF Tools](https://nah.tools/pdf): Merge, split, rotate, compress, convert, watermark, and fill PDFs. 100% client-side — files never leave your device.
-- [Link Shortener](https://nah.tools/links): Custom short links with click analytics, UTM builder, QR codes, and bulk creation. No signup required. Passphrase-protected management.
-- [Link in Bio](https://nah.tools/bio): Create a free link-in-bio page with 6 themes. No signup, no monthly fees. Passphrase-protected editing.
 - [Background Remover](https://nah.tools/photo/rm-bg): Remove image backgrounds instantly using an AI model that runs entirely in your browser. No upload to any server. No watermark.
 - [Image Compression](https://nah.tools/photo/compress): Compress images by stripping metadata. Client-side processing.
 - [Color Correction](https://nah.tools/photo/filters): Adjust brightness, contrast, saturation, and apply filters to photos. Client-side.
@@ -19,10 +17,8 @@
 
 - Built with SvelteKit on Cloudflare Workers
 - MIT-licensed open source: https://github.com/vrennat/nah-tools
-- Infrastructure cost: $5/month for up to 10 million dynamic requests
 - Static tools cost nothing to serve — computation happens on the user's device
 - No cookies, no fingerprinting, no user accounts for static tools
-- Dynamic features (short links, dynamic QR redirects, link-in-bio) use Cloudflare D1 with passphrase-based authentication
 
 ## Context
 
